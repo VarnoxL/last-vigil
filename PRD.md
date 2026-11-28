@@ -98,7 +98,7 @@ This project is a game-like simulation of a haunted medieval town built around a
 **Done when:** a claim planted in a headless run spreads by proximity, mutates in confidence per hop, and can be dumped as an ancestry tree.
 **Design:** [docs/rumor-engine.md](docs/rumor-engine.md) (formulas, numbers, tests); ADR 0004.
 - [x] Claim data structure and spatial hearing rules
-- [ ] Stations and influence (station base, derived, earned)
+- [x] Stations and influence (station base, derived, earned)
 - [x] Per-hop confidence decay and detail-swap mutation
 - [x] Hoard action and sightings
 - [ ] Ancestry log and JSON export (serde)
