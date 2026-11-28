@@ -49,6 +49,12 @@ pub struct RumorEngine {
 
 Stations are assigned from the seed. The tavern keeper works at the tavern, and the prophet and priest favor the chapel. The hoarder can be any station.
 
+Decided 2026-11-28, built after `belief_feedback` and before tuning:
+
+- **Behavior is a utility bonus, +0.3 to start.** The tavern keeper gets it on Socialize, and the prophet and priest get it on Pray. There's no new action. Hunger or fatigue that is really urgent still wins. The size is tuned in the joint pass.
+- **Elders and beggars get no behavior.** Their station only sets base influence.
+- **Clergy belief floor:** the prophet and priest roll beliefs like everyone else, then loyalty and faith are raised to `max(rolled, 0.7)`. This draws no extra rng, and `belief_feedback` can still wear them down.
+
 ```
 influence = clamp(station_base + derived + earned, 0, 1)    // computed fresh, never stored
 derived   = 0.2 × (loyalty − 0.5)   prophet and priest
@@ -69,6 +75,7 @@ earned    ∈ [−0.2, +0.3], drifts toward 0 at 10% per in-game day
 Two phases. First, collect `Vec<PendingHop>` reading only the state at the start of the check. Then apply them all in order. A claim moves at most one hop per check.
 
 - **Range:** hearing is ≤ 3 tiles and sight is ≤ 6 tiles. Both require the same room (same building, or both outdoors), and walls block them.
+- **Sleepers** (`Busy(Sleep)`, not the walk home) don't hear, see or speak. They're left out of every audience, they don't count as watchers for `record_sightings` or the hoard gate, and they're skipped before the speak roll, so they draw nothing. Not built yet; it's next, before `bark`. Seeded runs change.
 - **Speak:** `p_speak = (0.1 + 0.3·fear + 0.2·loneliness) × (2 if Socializing else 1) × (0.5 + influence)`, capped at 1. The ×2 needs `Busy(Socialize)`, at the tavern; walking there doesn't count.
 - **Pick a claim:** weighted random by `confidence / (1 + times_told × (1 − influence))`. Every hop that was spoken counts as told, even if the hearer rejects it, so a teller whose neighbours already hold a claim moves on to others.
 - **Audience:** influence ≥ 0.7 broadcasts to everyone in hearing range. Otherwise the teller picks one random agent in range.
@@ -112,6 +119,38 @@ ProphetIsFraud(true)    loyalty −= 0.1  × c × loyalty;  faith −= 0.05 × c
 DateMiscalculated(true) faith   −= 0.05 × c × faith
 Hoarder(_)              fear    += 0.05 × c × (1 − fear)
 ```
+
+Decided 2026-11-28:
+
+- **`false` mirrors at half strength:** the same belief moves the other way at half the rate. Fear spreads faster than calm.
+  ```
+  DoomIsReal(false)        faith   −= 0.05  × c × faith
+  ProphetIsFraud(false)    loyalty += 0.05  × c × (1 − loyalty);  faith += 0.025 × c × (1 − faith)
+  DateMiscalculated(false) faith   += 0.025 × c × (1 − faith)
+  ```
+- **Every accepted claim counts, whatever its origin:** accepted hops (in `apply_hop`), sightings (at 0.95) and plants. Sightings and plants both go through `push_root`, so that covers both.
+
+## Bark lines
+
+A draft for the user to edit. `Proposition::bark` returns one of these. Phase 4 replaces them with model text.
+
+| Proposition | Line |
+|---|---|
+| `DoomIsReal(true)` | "The end is coming. The Prophet has seen it." |
+| `DoomIsReal(false)` | "Nothing's ending. The sun will rise like always." |
+| `ProphetIsFraud(true)` | "The Prophet is a liar, and we're fools to listen." |
+| `ProphetIsFraud(false)` | "The Prophet speaks true. I'd stake my life on it." |
+| `DateMiscalculated(true)` | "They got the date wrong. It's not when they say." |
+| `DateMiscalculated(false)` | "The date is right. Count the days yourself." |
+| `Hoarder(id)` | "Agent {id} is hoarding food while the rest of us go hungry." |
+
+## Tuning (after stations)
+
+Tune `CHECK_EVERY`, the base of `p_speak`, `BROADCAST_INFLUENCE`, the hoard gate, the station bonus and the drift rate together.
+
+- **Target:** on a Quick run, a planted rumor reaches about half the town by the end of day 2 of 3.
+- **Hoard gate:** no target yet. Re-measure after the sleeper change and stations, then decide.
+- **Drift:** keep 10% a day, and revisit it in this pass.
 
 ## Entry points
 
