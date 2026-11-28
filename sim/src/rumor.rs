@@ -375,8 +375,8 @@ impl RumorEngine {
         }
     }
 
-    /// Move earned influence toward 0 by `EARNED_DRIFT_PER_DAY`, scaled to the ticks elapsed.
-    /// Compounded, so a day is exactly 10% however it's split into calls. Multiplying by a factor
+    /// Shrink earned influence toward 0 by 10% a day (`EARNED_DRIFT_PER_DAY`), compounded over
+    /// the ticks elapsed, so a day is exactly 10% however it's split into calls. Multiplying by a factor
     /// in 0..1 never crosses 0 or leaves the range, so no clamp.
     pub fn drift_earned(&mut self, ticks: u64, ticks_per_day: u64) {
         let keep = (1.0 - EARNED_DRIFT_PER_DAY).powf(ticks as f32 / ticks_per_day as f32);
@@ -480,7 +480,6 @@ mod tests {
         check(Station::Priest, 1.0, 0.0, 0.0, 0.5); // loyalty term, not fear
     }
 
-    /// `n` townsfolk at fear 0.5, so each has influence exactly 0.3 (trust 0.8).
     #[test]
     fn earned_drifts_ten_percent_a_day() {
         let day = 2400;
@@ -502,6 +501,7 @@ mod tests {
         }
     }
 
+    /// `n` townsfolk at fear 0.5, so each has influence exactly 0.3 (trust 0.8).
     fn town(n: usize) -> (RumorEngine, Vec<Agent>) {
         let mut rng = Rng::new(7);
         let agents = (0..n)
