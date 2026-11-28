@@ -195,7 +195,7 @@ impl Sim {
 
         if tick % CHECK_EVERY == 0 {
             self.rumors.hearing_check(tick, &self.world, &self.agents);
-            // TODO(phase 3): `drift_earned(...)` here once built.
+            self.rumors.drift_earned(CHECK_EVERY, self.preset.ticks_per_day());
         }
         // Every tick, so a short hoard or a walk past can't slip between two checks. It draws no
         // rng, and it runs after the hops, so a claim told this check and sighted now pays the bonus.

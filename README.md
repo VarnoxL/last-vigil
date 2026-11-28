@@ -96,7 +96,7 @@ flowchart LR
         S2["agent.rs<br/>Agent · Needs · Beliefs · Station<br/>utility AI choose() / finish()"]:::built
         S3["world.rs<br/>64×48 tile grid · 19 buildings<br/>room_of() · BFS path()"]:::built
         S4["rng.rs<br/>SplitMix64"]:::built
-        S5["rumor.rs<br/>RumorEngine · Claim arena<br/>plant() · hearing_check · record_sightings built<br/>drift · bark todo!()"]:::stub
+        S5["rumor.rs<br/>RumorEngine · Claim arena<br/>plant() · hearing_check · record_sightings · drift_earned built<br/>bark todo!()"]:::stub
         S6["Tier scheduler + promotion<br/>T0 crowd · T1 townsfolk · T2 key figures"]:::planned
         S7["Websocket server<br/>JSON snapshots / deltas"]:::planned
         S8["Brain request queue<br/>priorities · timeouts · fallback"]:::planned
@@ -496,7 +496,7 @@ flowchart TD
     I2 & I3 & W4 & W5 & B1 & B2 --> NEXT{"more agents?"}:::built
     NEXT -- "yes" --> L
     NEXT -- "no" --> RUM
-    RUM["every CHECK_EVERY = 10 ticks:<br/>rumors.hearing_check (built) · drift_earned (todo)<br/>then every tick: record_sightings (built)"]:::stub --> BR
+    RUM["every CHECK_EVERY = 10 ticks:<br/>rumors.hearing_check · drift_earned<br/>then every tick: record_sightings"]:::built --> BR
     BR["at the tick boundary, apply brain replies in a fixed order<br/>and append each to the replay log"]:::planned --> TIER["tier scheduling, promotion and demotion"]:::planned --> OUT["broadcast a delta to the websocket clients"]:::planned
 ```
 

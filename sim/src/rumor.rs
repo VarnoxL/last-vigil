@@ -375,9 +375,14 @@ impl RumorEngine {
         }
     }
 
-    /// Move earned influence toward 0 by `EARNED_DRIFT_PER_DAY`, scaled to the ticks elapsed.
+    /// Shrink earned influence toward 0 by 10% a day (`EARNED_DRIFT_PER_DAY`), compounded over
+    /// the ticks elapsed, so a day is exactly 10% however it's split into calls. Multiplying by a factor
+    /// in 0..1 never crosses 0 or leaves the range, so no clamp.
     pub fn drift_earned(&mut self, ticks: u64, ticks_per_day: u64) {
-        todo!()
+        let keep = (1.0 - EARNED_DRIFT_PER_DAY).powf(ticks as f32 / ticks_per_day as f32);
+        for e in &mut self.earned {
+            *e *= keep;
+        }
     }
 }
 
@@ -473,6 +478,27 @@ mod tests {
         check(Station::Prophet, 0.0, 1.0, 0.3, 1.0); // 1.2 clamps down
         check(Station::Beggar, 0.0, 0.0, -0.2, 0.0); // -0.15 clamps up
         check(Station::Priest, 1.0, 0.0, 0.0, 0.5); // loyalty term, not fear
+    }
+
+    #[test]
+    fn earned_drifts_ten_percent_a_day() {
+        let day = 2400;
+        let start = || {
+            let mut r = RumorEngine::new(1, 3);
+            r.earned = vec![0.3, -0.2, 0.0];
+            r
+        };
+        let (mut r, mut whole) = (start(), start());
+        for _ in 0..day / CHECK_EVERY {
+            r.drift_earned(CHECK_EVERY, day);
+        }
+        whole.drift_earned(day, day);
+        for (got, want) in r.earned.iter().zip([0.27, -0.18, 0.0]) {
+            assert!((got - want).abs() < 1e-4, "got {got}, want {want}");
+        }
+        for (a, b) in r.earned.iter().zip(&whole.earned) {
+            assert!((a - b).abs() < 1e-4, "step size changed the result: {a} vs {b}");
+        }
     }
 
     /// `n` townsfolk at fear 0.5, so each has influence exactly 0.3 (trust 0.8).
