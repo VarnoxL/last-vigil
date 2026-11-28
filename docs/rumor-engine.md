@@ -95,7 +95,8 @@ Decided when building it (`.scratch/hoard/spec.md`):
 - **Utility** `hunger × (0.5 + urgency)`: a greedy trip to the market, below Eat before urgency 0.5 and above it after. An urgency-only score lost to hunger at every chance, since the hoarder only decides about 8 times a day and usually wakes up hungry.
 - **The gate** is counted from start-of-tick positions, only while the hoarder is `Idle`.
 - **Visible** while `Busy(Hoard)` at the market and for the whole `CarryHome` leg. The walk to the market looks like going to eat.
-- **Sampled** in `record_sightings` every `CHECK_EVERY` ticks, right after the hearing check. The +0.10 match bonus goes to the teller of every hop claim the watcher holds with the same proposition.
+- **Sampled** in `record_sightings` every tick, after the hearing check on the ticks that have one, so a short hoard or a walk past can't slip between checks. The +0.10 match bonus is paid once per teller who told the watcher the same proposition. A matching claim heard *after* the sighting pays nothing: it's the mirror of the free contradicting sighting, and the hearer learned nothing new.
+- **No path home:** the hoarder eats the stash at the market (`finish(CarryHome)`), so the hoard isn't lost.
 - **Draw order:** Hoard is a candidate in `choose` only for the hoarder, and only when the gate passes, so nobody else draws an extra jitter. The hoarder's extra draw still shifts later sim-rng draws, so seeded runs change from the first time it's offered. `record_sightings` draws nothing.
 - On seed 42 (Quick), the gate passes about 5 times a run, all at the home door after sleeping. The market and tavern are too crowded.
 

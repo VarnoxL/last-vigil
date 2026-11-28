@@ -343,7 +343,9 @@ impl RumorEngine {
     /// at most one per proposition, and pay the +0.10 bonus to whoever told them a matching claim.
     /// No penalty here: a sighting that contradicts a claim heard earlier costs nothing, and one
     /// that came first is charged in `apply_hop`, so a disagreement is never charged twice.
-    /// The bonus goes to the teller of every hop claim the watcher holds with the same proposition.
+    /// The bonus is paid once per teller, however many matching claims they told this watcher.
+    /// The mirror case, a matching claim heard after the sighting, pays nothing on purpose: the
+    /// hearer learned nothing new, just as a contradicting sighting after the claim costs nothing.
     /// Draws nothing from the rng, so it can't shift the hearing check's draw order.
     pub fn record_sightings(&mut self, tick: u64, world: &World, agents: &[Agent]) {
         for h in 0..agents.len() {
@@ -362,7 +364,9 @@ impl RumorEngine {
                 }
                 // Claim first, sighting second: collect the tellers before writing `earned`.
                 // Only hops have a teller, so plants and sightings pay nobody.
-                let tellers: Vec<usize> = held.filter(|c| c.proposition == seen).filter_map(|c| c.teller).collect();
+                let mut tellers: Vec<usize> = held.filter(|c| c.proposition == seen).filter_map(|c| c.teller).collect();
+                tellers.sort_unstable();
+                tellers.dedup();
                 for t in tellers {
                     self.earned[t] = (self.earned[t] + SIGHTING_MATCH_BONUS).min(EARNED_MAX);
                 }
@@ -863,5 +867,19 @@ mod tests {
         let r = setup(3);
         assert_eq!(r.earned[0], 0.0);
         assert_eq!(r.known[1].len(), 2, "the hop and the sighting");
+
+        // Two roots of the same accusation from one teller still pay that teller once.
+        let (mut r, mut agents) = town(4);
+        for (a, x) in agents.iter_mut().zip([14, 6, 4, 14]) {
+            a.pos = row(x);
+        }
+        agents[2].doing = Doing::Busy(Action::Hoard, 5);
+        for _ in 0..2 {
+            r.plant(0, 0, Proposition::Hoarder(2), 1.0);
+            tell(&mut r, &agents, 0, 1);
+        }
+        assert_eq!(r.known[1].len(), 2, "both roots kept");
+        r.record_sightings(1, &world, &agents);
+        assert!((r.earned[0] - SIGHTING_MATCH_BONUS).abs() < 1e-6);
     }
 }

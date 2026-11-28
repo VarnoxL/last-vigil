@@ -179,7 +179,11 @@ impl Sim {
                 // Before the general `Busy(_, 0)` arm, which would otherwise catch it.
                 Doing::Busy(Action::Hoard, 0) => match world.path(a.pos, world.buildings[a.home].door) {
                     Some(path) => Doing::Walking(Action::CarryHome, path),
-                    None => Doing::Idle,
+                    // No way home: they eat the stash where they stand, so the hoard still lands.
+                    None => {
+                        a.finish(Action::CarryHome);
+                        Doing::Idle
+                    }
                 },
                 Doing::Busy(action, 0) => {
                     a.finish(action);
@@ -191,10 +195,11 @@ impl Sim {
 
         if tick % CHECK_EVERY == 0 {
             self.rumors.hearing_check(tick, &self.world, &self.agents);
-            // After the hops, so a claim told this check and sighted now pays the match bonus.
-            self.rumors.record_sightings(tick, &self.world, &self.agents);
             // TODO(phase 3): `drift_earned(...)` here once built.
         }
+        // Every tick, so a short hoard or a walk past can't slip between two checks. It draws no
+        // rng, and it runs after the hops, so a claim told this check and sighted now pays the bonus.
+        self.rumors.record_sightings(tick, &self.world, &self.agents);
     }
 
     /// Text frame of the town: `#` wall, `+` door, `=` road, `.` grass, and each agent
@@ -352,7 +357,9 @@ mod tests {
     #[test]
     fn only_the_hidden_hoarder_hoards_and_gets_sighted() {
         let mut sim = Sim::new(42, Preset::Quick, 50);
-        let hoarder = sim.truth.hoarder.expect("seed 42 has a hoarder");
+        // Set, not rolled: the test shouldn't hang on whether this seed happens to pick a hoarder.
+        let hoarder = 0;
+        sim.truth.hoarder = Some(hoarder);
         let mut hoarded = false;
         for _ in 0..Preset::Quick.total_ticks() {
             sim.tick();
