@@ -161,7 +161,7 @@ impl RumorEngine {
     /// Phase 1: every agent rolls `p_speak`, picks a claim, picks an audience, and computes
     /// the hearer's confidence and any mutation. Reads state only (plus the rng).
     ///
-    /// Draw order per teller (id order): empty `known` draws nothing; then the speak roll; then
+    /// Draw order per teller (id order): empty `known` or asleep draws nothing; then the speak roll; then
     /// one draw for a single hearer (none when broadcasting); then `pick_claim`; then `mutate`.
     /// Nobody in range ends it before `pick_claim`, so `times_told` isn't bumped.
     fn collect_hops(&mut self, world: &World, agents: &[Agent]) -> Vec<PendingHop> {

@@ -75,7 +75,7 @@ earned    ∈ [−0.2, +0.3], drifts toward 0 at 10% per in-game day
 Two phases. First, collect `Vec<PendingHop>` reading only the state at the start of the check. Then apply them all in order. A claim moves at most one hop per check.
 
 - **Range:** hearing is ≤ 3 tiles and sight is ≤ 6 tiles. Both require the same room (same building, or both outdoors), and walls block them.
-- **Sleepers** (`Busy(Sleep)`, not the walk home) don't hear, see or speak. They're left out of every audience, they don't count as watchers for `record_sightings` or the hoard gate, and they're skipped before the speak roll, so they draw nothing. Not built yet; it's next, before `bark`. Seeded runs change.
+- **Sleepers** (`Busy(Sleep)`, not the walk home) don't hear, see or speak. They're left out of every audience, they don't count as watchers for `record_sightings` or the hoard gate, and they're skipped before the speak roll, so they draw nothing. Built in PR #9; seeded runs changed.
 - **Speak:** `p_speak = (0.1 + 0.3·fear + 0.2·loneliness) × (2 if Socializing else 1) × (0.5 + influence)`, capped at 1. The ×2 needs `Busy(Socialize)`, at the tavern; walking there doesn't count.
 - **Pick a claim:** weighted random by `confidence / (1 + times_told × (1 − influence))`. Every hop that was spoken counts as told, even if the hearer rejects it, so a teller whose neighbours already hold a claim moves on to others.
 - **Audience:** influence ≥ 0.7 broadcasts to everyone in hearing range. Otherwise the teller picks one random agent in range.
@@ -149,7 +149,7 @@ A draft for the user to edit. `Proposition::bark` returns one of these. Phase 4 
 Tune `CHECK_EVERY`, the base of `p_speak`, `BROADCAST_INFLUENCE`, the hoard gate, the station bonus and the drift rate together.
 
 - **Target:** on a Quick run, a planted rumor reaches about half the town by the end of day 2 of 3.
-- **Hoard gate:** no target yet. Re-measure after the sleeper change and stations, then decide.
+- **Hoard gate:** no target yet. Re-measure after stations, then decide. After the sleeper change (PR #9), hoards per Quick run on seeds 42/1/2/3/4 went 2/2/4/0/1 → 2/2/4/3/2, sightings 29/27/38/0/23 → 26/22/40/37/22.
 - **Drift:** keep 10% a day, and revisit it in this pass.
 
 ## Entry points
