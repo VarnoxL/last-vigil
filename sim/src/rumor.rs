@@ -167,7 +167,8 @@ impl RumorEngine {
     fn collect_hops(&mut self, world: &World, agents: &[Agent]) -> Vec<PendingHop> {
         let mut hops = Vec::new();
         for t in 0..agents.len() {
-            if self.known[t].is_empty() {
+            // Sleepers are skipped before the speak roll, so they draw nothing.
+            if self.known[t].is_empty() || agents[t].is_asleep() {
                 continue;
             }
             let inf = self.influence(agents, t);
@@ -177,7 +178,7 @@ impl RumorEngine {
             }
             let here = agents[t].pos;
             let mut audience: Vec<usize> = (0..agents.len())
-                .filter(|&h| h != t && in_range(world, here, agents[h].pos, HEAR_RANGE))
+                .filter(|&h| h != t && !agents[h].is_asleep() && in_range(world, here, agents[h].pos, HEAR_RANGE))
                 .collect();
             if audience.is_empty() {
                 continue;
@@ -354,7 +355,7 @@ impl RumorEngine {
             }
             let seen = Proposition::Hoarder(h);
             for w in 0..agents.len() {
-                if w == h || !in_range(world, agents[h].pos, agents[w].pos, SIGHT_RANGE) {
+                if w == h || agents[w].is_asleep() || !in_range(world, agents[h].pos, agents[w].pos, SIGHT_RANGE) {
                     continue;
                 }
                 let claims = &self.claims;
@@ -867,6 +868,41 @@ mod tests {
         assert_eq!((c.root, c.tick, c.confidence), (r.known[1][0].claim, 1, SIGHTING_CONFIDENCE));
         assert!(r.known[0].is_empty(), "the hoarder doesn't sight themselves");
         assert!(r.known[2].is_empty(), "out of sight");
+    }
+
+    #[test]
+    fn sleepers_dont_hear_see_or_speak() {
+        let world = World::town();
+        let (mut r, mut agents) = town(3);
+        for (a, x) in agents.iter_mut().zip([4, 5, 6]) {
+            a.pos = row(x);
+        }
+
+        // 0 hoards in plain sight of 1 (asleep) and 2 (walking home to bed, still awake).
+        agents[0].doing = Doing::Busy(Action::Hoard, 5);
+        agents[1].doing = Doing::Busy(Action::Sleep, 5);
+        agents[2].doing = Doing::Walking(Action::Sleep, vec![row(7)]);
+        r.record_sightings(0, &world, &agents);
+        assert!(r.known[1].is_empty(), "a sleeper sees nothing");
+        assert_eq!(r.known[2].len(), 1, "the walk home is awake");
+
+        // A sure speaker with only a sleeper in range tells nobody.
+        force_speech(&mut agents[2]);
+        agents[0].pos = row(20);
+        let before = r.claims.len();
+        r.hearing_check(1, &world, &agents);
+        assert_eq!(r.claims.len(), before, "a sleeper hears nothing");
+
+        // A sleeper with a claim never speaks, even with a listener right next to it.
+        // Awake, fear 1 and loneliness 1 speak about half the time, so 50 checks would catch it.
+        agents[1].beliefs.fear = 1.0;
+        agents[1].needs.loneliness = 1.0;
+        r.plant(1, 1, Proposition::DoomIsReal(true), 1.0);
+        agents[2].doing = Doing::Idle;
+        for tick in 2..52 {
+            r.hearing_check(tick, &world, &agents);
+        }
+        assert!(r.claims.iter().all(|c| c.teller != Some(1)), "a sleeper says nothing");
     }
 
     #[test]

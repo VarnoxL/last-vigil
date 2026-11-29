@@ -147,4 +147,9 @@ impl Agent {
             Doing::Busy(Action::Hoard, _) | Doing::Walking(Action::CarryHome, _) | Doing::Busy(Action::CarryHome, _)
         )
     }
+
+    /// In bed: doesn't hear, see or speak. The walk home is still awake.
+    pub fn is_asleep(&self) -> bool {
+        matches!(self.doing, Doing::Busy(Action::Sleep, _))
+    }
 }
