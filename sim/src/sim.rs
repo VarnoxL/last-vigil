@@ -141,7 +141,7 @@ impl Sim {
         let hoarder = self.truth.hoarder.filter(|&h| matches!(self.agents[h].doing, Doing::Idle)).filter(|&h| {
             let here = self.agents[h].pos;
             let watchers = (0..self.agents.len())
-                .filter(|&i| i != h && in_range(&self.world, here, self.agents[i].pos, SIGHT_RANGE))
+                .filter(|&i| i != h && !self.agents[i].is_asleep() && in_range(&self.world, here, self.agents[i].pos, SIGHT_RANGE))
                 .count();
             hoard_gate(watchers, urgency)
         });

@@ -534,7 +534,7 @@ stateDiagram-v2
 | Socialize | `0.8 × loneliness` | Tavern door (40, 26) | 1/12 | 200 / 400 / 1000 | `loneliness = 0` |
 | Pray | `0.8 × faith × (0.2 + fear) + 0.1 × loyalty` | Chapel door (32, 10) | 1/16 | 150 / 300 / 750 | `fear × 0.5` |
 | Wander | `0.2` (constant floor) | Random grass or road tile | 0 | 0 | — |
-| Hoard | `hunger × (0.5 + urgency)`, only for `truth.hoarder` and only if agents in sight ≤ ⌊urgency × 3⌋ | Market door | 1/48 | 50 / 100 / 250 | walks home as `CarryHome` (never chosen directly) |
+| Hoard | `hunger × (0.5 + urgency)`, only for `truth.hoarder` and only if awake agents in sight ≤ ⌊urgency × 3⌋ | Market door | 1/48 | 50 / 100 / 250 | walks home as `CarryHome` (never chosen directly) |
 | CarryHome | — | Own home door | 0 | 0 | `hunger = 0`; sighted the whole way, like at the market |
 
 Feedback loop: the countdown pushes **fear** up, fear makes **Pray** score higher, and praying **halves fear**. A believer (high faith) heads for the chapel more and more often as zero approaches. The ASCII view shows each agent as the letter of its current action: `E`at, `S`leep, s`O`cialize, `P`ray, `W`ander, `H`oard, `C`arry home, `I`dle.
@@ -552,10 +552,10 @@ flowchart TD
     START(["hearing_check(tick, world, agents)<br/>every CHECK_EVERY = 10 ticks"]):::built --> P1
 
     subgraph COLLECT["Phase 1 · collect_hops · reads the state at the start of the check only"]
-        P1["for each teller, in id order<br/>(skip with no rng draw if known is empty)"]:::built --> INF["influence = clamp(station.base + derived + earned, 0, 1)<br/>derived = 0.2 × (loyalty − 0.5) for the prophet and priest<br/>derived = 0.1 × (fear − 0.5) for everyone else<br/>computed fresh each time, never stored"]:::built
+        P1["for each teller, in id order<br/>(skip with no rng draw if known is empty or asleep)"]:::built --> INF["influence = clamp(station.base + derived + earned, 0, 1)<br/>derived = 0.2 × (loyalty − 0.5) for the prophet and priest<br/>derived = 0.1 × (fear − 0.5) for everyone else<br/>computed fresh each time, never stored"]:::built
         INF --> PS{"roll p_speak<br/>(0.1 + 0.3·fear + 0.2·loneliness)<br/>× 2 if Busy(Socialize) at the tavern<br/>× (0.5 + influence), cap 1"}:::built
         PS -- "silent" --> P1
-        PS -- "speaks" --> RANGE["audience = everyone else with in_range: ≤ HEAR_RANGE 3 tiles,<br/>same room (same building, or both outdoors),<br/>no wall between them"]:::built
+        PS -- "speaks" --> RANGE["audience = everyone else awake and in_range: ≤ HEAR_RANGE 3 tiles,<br/>same room (same building, or both outdoors),<br/>no wall between them"]:::built
         RANGE -- "nobody there" --> P1
         RANGE --> AUD{"influence ≥ 0.7?"}:::built
         AUD -- "yes: broadcast" --> ALL["the whole audience"]:::built
