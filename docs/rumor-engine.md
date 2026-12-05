@@ -128,7 +128,7 @@ Decided 2026-11-28:
   ProphetIsFraud(false)    loyalty += 0.05  × c × (1 − loyalty);  faith += 0.025 × c × (1 − faith)
   DateMiscalculated(false) faith   += 0.025 × c × (1 − faith)
   ```
-- **Every accepted claim counts, whatever its origin:** accepted hops (in `apply_hop`), sightings (at 0.95) and plants. Sightings and plants both go through `push_root`, so that covers both.
+- **Every accepted claim counts, whatever its origin:** accepted hops, sightings (at 0.95) and plants. Every new node in the arena is an accepted claim, so `Sim::feed_back` runs over the nodes pushed since a given id: after the rumor phases each tick, and in `Sim::plant`. It lives in `Sim`, not the engine, because the engine only borrows `agents` immutably; no rumor phase reads beliefs after its collect step, so applying afterwards gives the same result.
 
 ## Bark lines
 

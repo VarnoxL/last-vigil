@@ -448,12 +448,30 @@ pub fn in_range(world: &World, a: Pos, b: Pos, range: u16) -> bool {
     }
 }
 
-/// Apply an accepted claim to the hearer's beliefs. Build last, after the tests below pass.
+/// Apply an accepted claim to the hearer's beliefs. Raising scales by the room left (`1 − x`)
+/// and lowering by what's there (`x`), so beliefs stay in 0..1 with no clamp.
+/// `false` mirrors `true` at half strength: fear spreads faster than calm.
 pub fn belief_feedback(agent: &mut Agent, proposition: Proposition, confidence: f32) {
-    todo!()
+    let c = confidence;
+    let b = &mut agent.beliefs;
+    match proposition {
+        Proposition::DoomIsReal(true) => b.faith += 0.1 * c * (1.0 - b.faith),
+        Proposition::DoomIsReal(false) => b.faith -= 0.05 * c * b.faith,
+        Proposition::ProphetIsFraud(true) => {
+            b.loyalty -= 0.1 * c * b.loyalty;
+            b.faith -= 0.05 * c * b.faith;
+        }
+        Proposition::ProphetIsFraud(false) => {
+            b.loyalty += 0.05 * c * (1.0 - b.loyalty);
+            b.faith += 0.025 * c * (1.0 - b.faith);
+        }
+        Proposition::DateMiscalculated(true) => b.faith -= 0.05 * c * b.faith,
+        Proposition::DateMiscalculated(false) => b.faith += 0.025 * c * (1.0 - b.faith),
+        Proposition::Hoarder(_) => b.fear += 0.05 * c * (1.0 - b.fear),
+    }
 }
 
-// The design doc's test list. Remove `#[ignore]` from each one as you write it.
+// The design doc's test list.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,6 +486,36 @@ mod tests {
         assert_eq!(Proposition::parse("hoarder:-1"), None);
         assert_eq!(Proposition::parse("fraud"), None);
         assert_eq!(Proposition::parse("omen:true"), None);
+    }
+
+    #[test]
+    fn belief_feedback_follows_the_formulas() {
+        let fresh = || {
+            let mut a = Agent::new(0, Pos { x: 0, y: 0 }, &mut Rng::new(1));
+            a.beliefs.faith = 0.5;
+            a.beliefs.fear = 0.5;
+            a.beliefs.loyalty = 0.5;
+            a
+        };
+        let close = |x: f32, want: f32| assert!((x - want).abs() < 1e-6, "{x} != {want}");
+
+        let mut a = fresh();
+        belief_feedback(&mut a, Proposition::DoomIsReal(true), 1.0);
+        close(a.beliefs.faith, 0.55);
+
+        let mut a = fresh();
+        belief_feedback(&mut a, Proposition::DoomIsReal(false), 1.0);
+        close(a.beliefs.faith, 0.475);
+
+        let mut a = fresh();
+        belief_feedback(&mut a, Proposition::ProphetIsFraud(true), 0.5);
+        close(a.beliefs.loyalty, 0.475);
+        close(a.beliefs.faith, 0.4875);
+
+        let mut a = fresh();
+        belief_feedback(&mut a, Proposition::Hoarder(3), 1.0);
+        close(a.beliefs.fear, 0.525);
+        close(a.beliefs.faith, 0.5);
     }
 
     #[test]
