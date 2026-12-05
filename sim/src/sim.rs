@@ -243,7 +243,7 @@ impl Sim {
             self.rumors.hearing_check(tick, &self.world, &self.agents);
         }
         // Once a day, at the end of it. A step, not a smooth decay, so it's a plain multiply.
-        if tick % self.preset.ticks_per_day() == 0 {
+        if tick.is_multiple_of(self.preset.ticks_per_day()) {
             self.rumors.drift_earned();
         }
         // Every tick, so a short hoard or a walk past can't slip between two checks. It draws no

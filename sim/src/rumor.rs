@@ -428,7 +428,12 @@ pub fn in_range(world: &World, a: Pos, b: Pos, range: u16) -> bool {
     // Bresenham can step through different tiles a→b than b→a, so always walk
     // from the smaller endpoint to keep the answer symmetric.
     let (a, b) = if (a.x, a.y) <= (b.x, b.y) { (a, b) } else { (b, a) };
-    // Any wall tile on the line blocks. Rooms are plain rectangles, so this
+    // A doorway sees past the wall it sits in: a shallow line out of a door steps onto the wall
+    // tile beside it in both Bresenham directions, which would hide most of the doorstep.
+    let door_side = |p: Pos| {
+        [a, b].iter().any(|&e| world.tile(e) == Tile::Door && e.x.abs_diff(p.x) + e.y.abs_diff(p.y) == 1)
+    };
+    // Any other wall tile on the line blocks. Rooms are plain rectangles, so this
     // only bites outdoors (a line across a building corner).
     let (x1, y1) = (b.x as i32, b.y as i32);
     let (mut x, mut y) = (a.x as i32, a.y as i32);
@@ -436,7 +441,8 @@ pub fn in_range(world: &World, a: Pos, b: Pos, range: u16) -> bool {
     let (sx, sy) = ((x1 - x).signum(), (y1 - y).signum());
     let mut err = dx + dy;
     loop {
-        if world.tile(Pos { x: x as u16, y: y as u16 }) == Tile::Wall {
+        let p = Pos { x: x as u16, y: y as u16 };
+        if world.tile(p) == Tile::Wall && !door_side(p) {
             return false;
         }
         if x == x1 && y == y1 {
@@ -889,6 +895,29 @@ mod tests {
         agents[0].doing = Doing::Busy(Action::Hoard, 5);
         r.record_sightings(0, &world, &agents);
         assert!(r.known[1].is_empty(), "walls block sight");
+    }
+
+    #[test]
+    fn every_door_sees_its_doorstep() {
+        // Crowds stand on doors (Eat, Socialize and Pray goals), so a doorway must reach every outdoor
+        // tile in front of it within hearing range. Bresenham one way clipped the wall beside the door
+        // at offsets like (-2, ±1) and (3, ±1).
+        let world = World::town();
+        for b in &world.buildings {
+            let d = b.door;
+            // Outside is whichever side of the door isn't in the building. Check every outdoor tile in
+            // front of the door and every floor tile behind it; tiles beside the building are rightly hidden.
+            let out: i32 = if world.room_of(Pos { x: d.x, y: d.y + 1 }).is_none() { 1 } else { -1 };
+            for dy in (1..=HEAR_RANGE as i32).flat_map(|k| [k, -k]) {
+                for dx in -(HEAR_RANGE as i32)..=HEAR_RANGE as i32 {
+                    let t = Pos { x: (d.x as i32 + dx) as u16, y: (d.y as i32 + dy) as u16 };
+                    let want = if dy.signum() == out { world.room_of(t).is_none() } else { world.tile(t) == Tile::Floor };
+                    if want {
+                        assert!(in_range(&world, d, t, HEAR_RANGE), "{:?} door {d:?} can't reach {t:?}", b.kind);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
