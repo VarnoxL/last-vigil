@@ -137,6 +137,15 @@ impl RumorEngine {
     /// The new node is a root: no parent, no teller, and `root` is its own id, so every hop that
     /// spreads from it traces back here. Used by tests, `--plant`, and later the god role and omens.
     pub fn plant(&mut self, tick: u64, agent: usize, proposition: Proposition, confidence: f32) -> ClaimId {
+        let n = self.known.len();
+        debug_assert!(agent < n, "plant into agent {agent}, but there are {n}");
+        if let Proposition::Hoarder(id) = proposition {
+            debug_assert!(id < n, "accuses agent {id}, but there are {n}");
+            // The accused rejects `Hoarder(themselves)` on a hop; a plant mustn't sneak around that.
+            debug_assert!(id != agent, "agent {agent} can't be planted with an accusation of themselves");
+        }
+        // Belief feedback only keeps beliefs in 0..1 for confidence in 0..1.
+        debug_assert!((0.0..=1.0).contains(&confidence), "confidence {confidence} outside 0..1");
         self.push_root(tick, agent, Origin::Plant, proposition, confidence)
     }
 
@@ -641,7 +650,7 @@ mod tests {
 
     #[test]
     fn contradicting_sighting_cuts_lean_and_costs_teller() {
-        let (mut r, agents) = town(2);
+        let (mut r, agents) = town(10);
         // No sightings exist until Action::Hoard, so fake one: agent 1 saw agent 5 hoarding.
         r.claims.push(Claim {
             origin: Origin::Sighting,

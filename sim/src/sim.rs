@@ -73,7 +73,9 @@ impl Truth {
             let fraud = rng.chance(0.6);
             (fraud, !fraud || rng.chance(0.3))
         };
-        let hoarder = rng.chance(0.5).then(|| rng.below(agents));
+        // `agents > 0` first: with no agents there's nobody to hoard (and `below(0)` would divide
+        // by zero). Short-circuit, so the rng draws are unchanged when there are agents.
+        let hoarder = (agents > 0 && rng.chance(0.5)).then(|| rng.below(agents));
         Self { doom_is_real, prophet_is_fraud, date_miscalculated, hoarder }
     }
 
@@ -291,7 +293,7 @@ impl Sim {
                 counts[act as usize] += 1;
             }
         }
-        let fear = self.agents.iter().map(|a| a.beliefs.fear).sum::<f32>() / self.agents.len() as f32;
+        let fear = self.agents.iter().map(|a| a.beliefs.fear).sum::<f32>() / self.agents.len().max(1) as f32;
         let secs = self.countdown_left() / TICKS_PER_SEC;
         format!(
             "tick {} | day {}/{} | countdown {}:{:02} | eat {} sleep {} socialize {} pray {} wander {} hoard {} | fear {:.2}",
@@ -470,5 +472,18 @@ mod tests {
     #[test]
     fn different_seeds_diverge() {
         assert_ne!(run(1), run(2));
+    }
+
+    #[test]
+    fn zero_agents_never_panics() {
+        // Seeds that roll a hoarder used to hit `below(0)`; the rest printed `fear NaN`.
+        for seed in 0..20 {
+            let mut sim = Sim::new(seed, Preset::Quick, 0);
+            assert_eq!(sim.truth.hoarder, None);
+            for _ in 0..CHECK_EVERY * 2 {
+                sim.tick();
+            }
+            assert!(!sim.summary().contains("NaN"), "{}", sim.summary());
+        }
     }
 }

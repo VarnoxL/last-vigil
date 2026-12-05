@@ -37,6 +37,9 @@ fn main() {
                 {
                     usage(&format!("--plant hoarder:{id}: there are only {AGENT_COUNT} agents"));
                 }
+                if p == Proposition::Hoarder(0) {
+                    usage("--plant hoarder:0: agent 0 is the planter and knows they aren't hoarding");
+                }
                 plant = Some(p);
             }
             "--dump" => dump = Some(raw.next().unwrap_or_else(|| usage("--dump needs a file"))),
