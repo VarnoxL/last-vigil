@@ -404,13 +404,13 @@ impl RumorEngine {
         }
     }
 
-    /// Shrink earned influence toward 0 by 10% a day (`EARNED_DRIFT_PER_DAY`), compounded over
-    /// the ticks elapsed, so a day is exactly 10% however it's split into calls. Multiplying by a factor
-    /// in 0..1 never crosses 0 or leaves the range, so no clamp.
-    pub fn drift_earned(&mut self, ticks: u64, ticks_per_day: u64) {
-        let keep = (1.0 - EARNED_DRIFT_PER_DAY).powf(ticks as f32 / ticks_per_day as f32);
+    /// Shrink earned influence toward 0 by `EARNED_DRIFT_PER_DAY`. Called once per in-game day.
+    /// A plain multiply, not `powf`: `powf` goes through the platform's math library and isn't
+    /// bit-identical across OSes, which would break replay (ADR 0003). Multiplying by a factor in 0..1
+    /// never crosses 0 or leaves the range, so no clamp.
+    pub fn drift_earned(&mut self) {
         for e in &mut self.earned {
-            *e *= keep;
+            *e *= 1.0 - EARNED_DRIFT_PER_DAY;
         }
     }
 }
@@ -571,22 +571,11 @@ mod tests {
 
     #[test]
     fn earned_drifts_ten_percent_a_day() {
-        let day = 2400;
-        let start = || {
-            let mut r = RumorEngine::new(1, 3);
-            r.earned = vec![0.3, -0.2, 0.0];
-            r
-        };
-        let (mut r, mut whole) = (start(), start());
-        for _ in 0..day / CHECK_EVERY {
-            r.drift_earned(CHECK_EVERY, day);
-        }
-        whole.drift_earned(day, day);
+        let mut r = RumorEngine::new(1, 3);
+        r.earned = vec![0.3, -0.2, 0.0];
+        r.drift_earned();
         for (got, want) in r.earned.iter().zip([0.27, -0.18, 0.0]) {
-            assert!((got - want).abs() < 1e-4, "got {got}, want {want}");
-        }
-        for (a, b) in r.earned.iter().zip(&whole.earned) {
-            assert!((a - b).abs() < 1e-4, "step size changed the result: {a} vs {b}");
+            assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
         }
     }
 

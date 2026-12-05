@@ -108,7 +108,7 @@ Decided when building it (`.scratch/hoard/spec.md`):
 - **Draw order:** Hoard is a candidate in `choose` only for the hoarder, and only when the gate passes, so nobody else draws an extra jitter. The hoarder's extra draw still shifts later sim-rng draws, so seeded runs change from the first time it's offered. `record_sightings` draws nothing.
 - On seed 42 (Quick), the gate passes about 5 times a run, all at the home door after sleeping. The market and tavern are too crowded.
 
-Drift, decided when building it: `earned *= 0.9^(ticks / ticks_per_day)`, run after the hearing check every `CHECK_EVERY` ticks. It compounds, so a day is exactly 10% however it's split. It never crosses 0, so it needs no clamp. On Quick (3 days) a +0.3 is still about +0.22 at the end.
+Drift: `earned *= 0.9`, once at the end of each in-game day (`tick % ticks_per_day == 0`). It was `0.9^(ticks / ticks_per_day)` every check until the audit: `powf` isn't bit-identical across platforms, which breaks replay (ADR 0003), so it's now a daily step with plain multiplication. It never crosses 0, so it needs no clamp. On Quick (3 days) a +0.3 is still about +0.22 at the end.
 
 ## Belief feedback (build last)
 

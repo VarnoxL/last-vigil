@@ -241,7 +241,10 @@ impl Sim {
         let before = self.rumors.claims.len();
         if tick % CHECK_EVERY == 0 {
             self.rumors.hearing_check(tick, &self.world, &self.agents);
-            self.rumors.drift_earned(CHECK_EVERY, self.preset.ticks_per_day());
+        }
+        // Once a day, at the end of it. A step, not a smooth decay, so it's a plain multiply.
+        if tick % self.preset.ticks_per_day() == 0 {
+            self.rumors.drift_earned();
         }
         // Every tick, so a short hoard or a walk past can't slip between two checks. It draws no
         // rng, and it runs after the hops, so a claim told this check and sighted now pays the bonus.
@@ -472,6 +475,19 @@ mod tests {
     #[test]
     fn different_seeds_diverge() {
         assert_ne!(run(1), run(2));
+    }
+
+    #[test]
+    fn earned_drifts_at_the_end_of_each_day() {
+        // One agent: nobody to tell or hear, so nothing but drift touches `earned`.
+        let mut sim = Sim::new(1, Preset::Quick, 1);
+        sim.rumors.earned[0] = 0.3;
+        for _ in 1..Preset::Quick.ticks_per_day() {
+            sim.tick();
+        }
+        assert_eq!(sim.rumors.earned[0], 0.3, "no drift mid-day");
+        sim.tick();
+        assert!((sim.rumors.earned[0] - 0.27).abs() < 1e-6, "{}", sim.rumors.earned[0]);
     }
 
     #[test]
