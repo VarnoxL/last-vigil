@@ -45,8 +45,9 @@ pub enum Proposition {
 impl Proposition {
     /// CLI form: `doom|fraud|date:true|false` or `hoarder:<id>`.
     pub fn parse(s: &str) -> Option<Self> {
+        let s = s.to_ascii_lowercase();
         let (kind, arg) = s.split_once(':')?;
-        match kind.to_ascii_lowercase().as_str() {
+        match kind {
             "doom" => arg.parse().ok().map(Self::DoomIsReal),
             "fraud" => arg.parse().ok().map(Self::ProphetIsFraud),
             "date" => arg.parse().ok().map(Self::DateMiscalculated),
@@ -462,6 +463,7 @@ mod tests {
         assert_eq!(Proposition::parse("hoarder:7"), Some(Proposition::Hoarder(7)));
         assert_eq!(Proposition::parse("Doom:false"), Some(Proposition::DoomIsReal(false)));
         assert_eq!(Proposition::parse("date:true"), Some(Proposition::DateMiscalculated(true)));
+        assert_eq!(Proposition::parse("doom:True"), Some(Proposition::DoomIsReal(true)));
         assert_eq!(Proposition::parse("doom:maybe"), None);
         assert_eq!(Proposition::parse("hoarder:-1"), None);
         assert_eq!(Proposition::parse("fraud"), None);

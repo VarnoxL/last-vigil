@@ -156,7 +156,7 @@ Tune `CHECK_EVERY`, the base of `p_speak`, `BROADCAST_INFLUENCE`, the hoard gate
 
 - `Sim::plant(agent, proposition, confidence)` adds a root with `origin: Plant`. It is used by tests, the CLI, and later by the god role and omens.
 - `--plant hoarder:7` plants a claim in agent 0 at tick 0, at confidence 1.0. Forms: `doom|fraud|date:true|false`, `hoarder:<id>` (id below the agent count).
-- `--dump <file>` (needs a tick count) writes `{ seed, tick, claims: [...] }` at the end of a headless run, one flat node per claim (with its `id` and `bark`), using serde/serde_json.
+- `--dump <file>` (needs a tick count) writes `{ seed, tick, claims: [...] }` at the end of a headless run, one flat node per claim (with its `id` and `bark`), using serde/serde_json. Enums use serde's default external tagging: `"origin": "Hop"`, `"proposition": {"Hoarder": 7}` or `{"DoomIsReal": true}`. The client reads it as a union keyed on the variant name.
 
 ## Tests
 

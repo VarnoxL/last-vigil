@@ -3,7 +3,6 @@ use crate::rng::Rng;
 use crate::rumor::{in_range, Claim, ClaimId, Proposition, RumorEngine, CHECK_EVERY, SIGHT_RANGE};
 use crate::world::{BuildingKind, Pos, World};
 use serde::Serialize;
-use serde_json::{json, Value};
 
 pub const TICKS_PER_SEC: u64 = 10;
 /// Ticks per tile walked (0.3 s).
@@ -89,6 +88,23 @@ impl Truth {
     }
 }
 
+/// The `--dump` file: `{ seed, tick, claims }`, one flat node per claim with its `id` and `bark`.
+/// A struct rather than `json!`, so `f32`s serialize as `f32` (`0.6377019`, not `0.6377019882202148`).
+#[derive(Serialize)]
+pub struct Dump<'a> {
+    pub seed: u64,
+    pub tick: u64,
+    pub claims: Vec<Node<'a>>,
+}
+
+#[derive(Serialize)]
+pub struct Node<'a> {
+    pub id: ClaimId,
+    pub bark: String,
+    #[serde(flatten)]
+    pub claim: &'a Claim,
+}
+
 /// The whole sim state. `Debug` output doubles as the determinism fingerprint,
 /// so keep every field ordered (`Vec`/`BTreeMap`, never `HashMap`; see ADR 0003).
 #[derive(Debug)]
@@ -124,23 +140,16 @@ impl Sim {
         self.rumors.plant(self.tick, agent, proposition, confidence)
     }
 
-    /// The `--dump` file: `{ seed, tick, claims }`, one flat node per claim with its `id` and `bark`.
-    pub fn dump(&self, seed: u64) -> Value {
-        #[derive(Serialize)]
-        struct Node<'a> {
-            id: ClaimId,
-            bark: String,
-            #[serde(flatten)]
-            claim: &'a Claim,
-        }
-        let claims: Vec<Node> = self
+    /// The `--dump` file.
+    pub fn dump(&self, seed: u64) -> Dump<'_> {
+        let claims = self
             .rumors
             .claims
             .iter()
             .enumerate()
             .map(|(id, claim)| Node { id, bark: claim.proposition.bark(), claim })
             .collect();
-        json!({ "seed": seed, "tick": self.tick, "claims": claims })
+        Dump { seed, tick: self.tick, claims }
     }
 
     /// 0 at run start, 1 at countdown zero.
@@ -349,7 +358,7 @@ mod tests {
         for _ in 0..600 {
             sim.tick();
         }
-        let dump = sim.dump(42);
+        let dump = serde_json::to_value(sim.dump(42)).unwrap();
         assert_eq!(dump["seed"], 42);
         assert_eq!(dump["tick"], 600);
         let claims = dump["claims"].as_array().unwrap();

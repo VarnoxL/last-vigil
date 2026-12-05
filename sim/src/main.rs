@@ -13,8 +13,9 @@ use sim::{Preset, Sim, TICKS_PER_SEC};
 const AGENT_COUNT: usize = 50;
 
 fn usage(msg: &str) -> ! {
-    eprintln!("{msg}
-usage: sim [ticks] [seed] [quick|standard|long] [--plant doom|fraud|date:true|false|hoarder:<id>] [--dump <file>]");
+    eprintln!(
+        "{msg}\nusage: sim [ticks] [seed] [quick|standard|long] [--plant doom|fraud|date:true|false|hoarder:<id>] [--dump <file>]\n(a second --plant replaces the first)"
+    );
     std::process::exit(2);
 }
 
@@ -39,6 +40,7 @@ fn main() {
                 plant = Some(p);
             }
             "--dump" => dump = Some(raw.next().unwrap_or_else(|| usage("--dump needs a file"))),
+            flag if flag.starts_with("--") => usage(&format!("unknown flag {flag}")),
             _ => args.push(arg),
         }
     }
