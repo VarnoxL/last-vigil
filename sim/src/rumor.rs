@@ -44,7 +44,15 @@ pub enum Proposition {
 impl Proposition {
     /// A canned line for printing and the dump. Claims carry no text until Phase 4.
     pub fn bark(&self) -> String {
-        todo!("one line per variant")
+        match *self {
+            Proposition::DoomIsReal(true) => "The end is coming. The Prophet has seen it.".into(),
+            Proposition::DoomIsReal(false) => "Nothing's ending. The sun will rise like always.".into(),
+            Proposition::ProphetIsFraud(true) => "The Prophet is a liar, and we're fools to listen.".into(),
+            Proposition::ProphetIsFraud(false) => "The Prophet speaks true. I'd stake my life on it.".into(),
+            Proposition::DateMiscalculated(true) => "They got the date wrong. It's not when they say.".into(),
+            Proposition::DateMiscalculated(false) => "The date is right. Count the days yourself.".into(),
+            Proposition::Hoarder(id) => format!("Agent {id} is hoarding food while the rest of us go hungry."),
+        }
     }
 }
 

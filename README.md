@@ -96,7 +96,7 @@ flowchart LR
         S2["agent.rs<br/>Agent · Needs · Beliefs · Station<br/>utility AI choose() / finish()"]:::built
         S3["world.rs<br/>64×48 tile grid · 19 buildings<br/>room_of() · BFS path()"]:::built
         S4["rng.rs<br/>SplitMix64"]:::built
-        S5["rumor.rs<br/>RumorEngine · Claim arena<br/>plant() · hearing_check · record_sightings · drift_earned built<br/>bark todo!()"]:::stub
+        S5["rumor.rs<br/>RumorEngine · Claim arena<br/>plant() · hearing_check · record_sightings · drift_earned · bark built"]:::stub
         S6["Tier scheduler + promotion<br/>T0 crowd · T1 townsfolk · T2 key figures"]:::planned
         S7["Websocket server<br/>JSON snapshots / deltas"]:::planned
         S8["Brain request queue<br/>priorities · timeouts · fallback"]:::planned
