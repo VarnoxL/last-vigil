@@ -633,7 +633,7 @@ flowchart LR
     S8 -.->|"agent 12 now holds Hoarder(7) from two roots<br/>→ corroboration, agent 3 earns +0.05"| C1
 ```
 
-Each hop multiplies confidence by `0.85 × 0.8 = 0.68`, so a planted 0.9 claim from ordinary townsfolk dies after six hops. A broadcast from the prophet (`trust = 1.3`) multiplies it by 1.105 per hop, capped at 1, so the prophet's words *gain* weight as they spread. A mutated node keeps its `parent` and `root`, which is how the UI can show how "Hoarder(7)" became "Hoarder(14)". Planned extras: `--plant hoarder:7` and `--dump <file>` writing `{ seed, tick, claims: [...] }` with serde.
+Each hop multiplies confidence by `0.85 × 0.8 = 0.68`, so a planted 0.9 claim from ordinary townsfolk dies after six hops. A broadcast from the prophet (`trust = 1.3`) multiplies it by 1.105 per hop, capped at 1, so the prophet's words *gain* weight as they spread. A mutated node keeps its `parent` and `root`, which is how the UI can show how "Hoarder(7)" became "Hoarder(14)". `--plant hoarder:7` puts a claim in agent 0's head at tick 0, and `--dump <file>` writes `{ seed, tick, claims: [...] }` with serde at the end of a headless run: `cargo run --release -- 6000 42 quick --plant hoarder:7 --dump dump.json`.
 
 ### 10. Planned sim ↔ brain round trip (Phase 4) and replay
 
