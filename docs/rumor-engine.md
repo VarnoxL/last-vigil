@@ -152,6 +152,19 @@ Tune `CHECK_EVERY`, the base of `p_speak`, `BROADCAST_INFLUENCE`, the hoard gate
 - **Hoard gate:** no target yet. Re-measure after stations, then decide. After the sleeper change (PR #9), hoards per Quick run on seeds 42/1/2/3/4 went 2/2/4/0/1 → 2/2/4/3/2, sightings 29/27/38/0/23 → 26/22/40/37/22.
 - **Drift:** keep 10% a day, and revisit it in this pass.
 
+### Baseline: Phase 1–3 audit, 2026-12-05
+
+Measured on `main` at `1f4a8ba` (after belief feedback, before stations). The full findings, with the tools to measure them again, are in `.scratch/phase3-audit/` (local). Measure again after stations, then tune against these:
+
+- **Spread is 5–10× too fast.** With `doom:true` planted on seeds 1–10, half the town has it at 0.10–0.43 days on Quick and the whole town at 0.37–0.96 days. Every planted run ends with all 50 agents holding the claim.
+- **Spread speed depends on the preset.** `CHECK_EVERY` is in ticks, but needs and fear are scaled per day, so Long gets 5× as many hearing checks per day as Quick: half the town at about 0.04 days on Long vs about 0.2 on Quick. Decide whether checks should be per day before tuning the spread.
+- **Feedback is too weak.** Mean faith moves 0.02 or less over a whole Long run. Fear drift (8/day) erases `Hoarder` fear feedback within hours: end fear on Quick is the same with or without a hoarder. With no plant, faith and loyalty never change.
+- **`earned` gets pinned at −0.2.** The contradict penalty is charged on every telling, including rejected same-root hops, and mutation keeps producing wrong-name `Hoarder` claims. End means on Long are about −0.16 to −0.20; on Standard, −0.08 to −0.17. Decide whether to charge once per (teller, hearer, root).
+- **Agents never go inside.** Every goal is a door tile (0 agent-ticks on floors on seed 42 Standard), so the same-room and wall rules almost never apply.
+- **Hoard gate:** 0–12 passes and 0–4 hoards per Quick run; about 15 passes and 4–6 hoards on Standard; 29–36 passes and 9–13 hoards on Long.
+- **Wander** is almost never chosen (4 of 1,166 actions started on Quick seed 0); Eat is about 44%.
+- **Budget:** speed isn't a constraint. 0.001–0.002 ms/tick against 2 ms, and claims stop at about 2,500 per run.
+
 ## Entry points
 
 - `Sim::plant(agent, proposition, confidence)` adds a root with `origin: Plant`. It is used by tests, the CLI, and later by the god role and omens.
