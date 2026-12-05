@@ -1,7 +1,8 @@
 use crate::agent::{Action, Agent, Doing, SPECIAL_STATIONS};
 use crate::rng::Rng;
-use crate::rumor::{in_range, ClaimId, Proposition, RumorEngine, CHECK_EVERY, SIGHT_RANGE};
+use crate::rumor::{in_range, Claim, ClaimId, Proposition, RumorEngine, CHECK_EVERY, SIGHT_RANGE};
 use crate::world::{BuildingKind, Pos, World};
+use serde::Serialize;
 
 pub const TICKS_PER_SEC: u64 = 10;
 /// Ticks per tile walked (0.3 s).
@@ -87,6 +88,23 @@ impl Truth {
     }
 }
 
+/// The `--dump` file: `{ seed, tick, claims }`, one flat node per claim with its `id` and `bark`.
+/// A struct rather than `json!`, so `f32`s serialize as `f32` (`0.6377019`, not `0.6377019882202148`).
+#[derive(Serialize)]
+pub struct Dump<'a> {
+    pub seed: u64,
+    pub tick: u64,
+    pub claims: Vec<Node<'a>>,
+}
+
+#[derive(Serialize)]
+pub struct Node<'a> {
+    pub id: ClaimId,
+    pub bark: String,
+    #[serde(flatten)]
+    pub claim: &'a Claim,
+}
+
 /// The whole sim state. `Debug` output doubles as the determinism fingerprint,
 /// so keep every field ordered (`Vec`/`BTreeMap`, never `HashMap`; see ADR 0003).
 #[derive(Debug)]
@@ -120,6 +138,18 @@ impl Sim {
 
     pub fn plant(&mut self, agent: usize, proposition: Proposition, confidence: f32) -> ClaimId {
         self.rumors.plant(self.tick, agent, proposition, confidence)
+    }
+
+    /// The `--dump` file.
+    pub fn dump(&self, seed: u64) -> Dump<'_> {
+        let claims = self
+            .rumors
+            .claims
+            .iter()
+            .enumerate()
+            .map(|(id, claim)| Node { id, bark: claim.proposition.bark(), claim })
+            .collect();
+        Dump { seed, tick: self.tick, claims }
     }
 
     /// 0 at run start, 1 at countdown zero.
@@ -320,6 +350,25 @@ fn assign_stations(seed: u64, agents: &mut [Agent]) {
 mod tests {
     use super::*;
     use crate::agent::Station;
+
+    #[test]
+    fn dump_has_one_node_per_claim_with_id_and_bark() {
+        let mut sim = Sim::new(42, Preset::Quick, 50);
+        sim.plant(0, Proposition::Hoarder(7), 1.0);
+        for _ in 0..600 {
+            sim.tick();
+        }
+        let dump = serde_json::to_value(sim.dump(42)).unwrap();
+        assert_eq!(dump["seed"], 42);
+        assert_eq!(dump["tick"], 600);
+        let claims = dump["claims"].as_array().unwrap();
+        assert_eq!(claims.len(), sim.rumors.claims.len());
+        assert_eq!(claims[0]["id"], 0);
+        assert_eq!(claims[0]["origin"], "Plant");
+        assert_eq!(claims[0]["proposition"]["Hoarder"], 7);
+        assert_eq!(claims[0]["bark"], Proposition::Hoarder(7).bark());
+        assert!(claims[0]["parent"].is_null());
+    }
 
     fn stations(seed: u64, agent_count: usize) -> Vec<Station> {
         Sim::new(seed, Preset::Quick, agent_count).agents.iter().map(|a| a.station).collect()

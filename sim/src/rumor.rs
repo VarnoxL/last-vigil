@@ -8,6 +8,7 @@
 use crate::agent::{Action, Agent, Doing, Station};
 use crate::rng::Rng;
 use crate::world::{Pos, Tile, World};
+use serde::Serialize;
 
 // Starting values from the design doc; all of them are meant to be tuned.
 /// Ticks between hearing checks.
@@ -32,7 +33,7 @@ pub const SIGHTING_CONTRADICT_PENALTY: f32 = -0.10;
 /// Index into `RumorEngine::claims`.
 pub type ClaimId = usize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Proposition {
     DoomIsReal(bool),
     ProphetIsFraud(bool),
@@ -42,6 +43,19 @@ pub enum Proposition {
 }
 
 impl Proposition {
+    /// CLI form: `doom|fraud|date:true|false` or `hoarder:<id>`.
+    pub fn parse(s: &str) -> Option<Self> {
+        let s = s.to_ascii_lowercase();
+        let (kind, arg) = s.split_once(':')?;
+        match kind {
+            "doom" => arg.parse().ok().map(Self::DoomIsReal),
+            "fraud" => arg.parse().ok().map(Self::ProphetIsFraud),
+            "date" => arg.parse().ok().map(Self::DateMiscalculated),
+            "hoarder" => arg.parse().ok().map(Self::Hoarder),
+            _ => None,
+        }
+    }
+
     /// A canned line for printing and the dump. Claims carry no text until Phase 4.
     pub fn bark(&self) -> String {
         match *self {
@@ -56,7 +70,7 @@ impl Proposition {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Origin {
     Plant,
     Sighting,
@@ -64,7 +78,7 @@ pub enum Origin {
 }
 
 /// One node in the arena: one agent coming to hold one proposition. Never mutated once pushed.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Claim {
     pub origin: Origin,
     pub parent: Option<ClaimId>,
@@ -443,6 +457,18 @@ pub fn belief_feedback(agent: &mut Agent, proposition: Proposition, confidence: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proposition_parses_cli_form() {
+        assert_eq!(Proposition::parse("hoarder:7"), Some(Proposition::Hoarder(7)));
+        assert_eq!(Proposition::parse("Doom:false"), Some(Proposition::DoomIsReal(false)));
+        assert_eq!(Proposition::parse("date:true"), Some(Proposition::DateMiscalculated(true)));
+        assert_eq!(Proposition::parse("doom:True"), Some(Proposition::DoomIsReal(true)));
+        assert_eq!(Proposition::parse("doom:maybe"), None);
+        assert_eq!(Proposition::parse("hoarder:-1"), None);
+        assert_eq!(Proposition::parse("fraud"), None);
+        assert_eq!(Proposition::parse("omen:true"), None);
+    }
 
     #[test]
     fn plant_makes_a_root_claim() {
