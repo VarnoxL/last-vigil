@@ -1,9 +1,6 @@
 //! Rumor engine (Phase 3). Design: docs/rumor-engine.md; why claims are arena nodes: ADR 0004.
 //!
-//! The hearing check and sightings run from `Sim::tick`. Every remaining `todo!()` is a piece to build.
-
-// Remove once the remaining `todo!()`s are built and wired in.
-#![allow(dead_code, unused_variables)]
+//! The hearing check and sightings run from `Sim::tick`.
 
 use crate::agent::{Action, Agent, Doing, Station};
 use crate::rng::Rng;
@@ -185,7 +182,7 @@ impl RumorEngine {
     pub fn hearing_check(&mut self, tick: u64, world: &World, agents: &[Agent]) {
         let hops = self.collect_hops(world, agents);
         for hop in hops {
-            self.apply_hop(tick, hop, agents);
+            self.apply_hop(tick, hop);
         }
     }
 
@@ -232,7 +229,7 @@ impl RumorEngine {
     /// Phase 2: every hop that was spoken bumps the teller's `times_told` and pays the sighting
     /// penalty, accepted or not. Then drop it below `MIN_CONFIDENCE` or on a same-root repeat;
     /// otherwise credit corroboration, push the node and add it to the hearer's `known`.
-    fn apply_hop(&mut self, tick: u64, hop: PendingHop, agents: &[Agent]) {
+    fn apply_hop(&mut self, tick: u64, hop: PendingHop) {
         let root = self.claims[hop.parent].root;
         let told = self.known[hop.teller].iter_mut().find(|k| k.claim == hop.parent);
         told.expect("teller holds the claim they told").times_told += 1;
@@ -611,7 +608,7 @@ mod tests {
         let parent = r.known[teller].last().expect("teller knows something").claim;
         let proposition = r.claims[parent].proposition;
         let confidence = r.hearer_confidence(parent, proposition, r.influence(agents, teller), agents, hearer);
-        r.apply_hop(0, PendingHop { parent, teller, hearer, confidence, proposition }, agents);
+        r.apply_hop(0, PendingHop { parent, teller, hearer, confidence, proposition });
     }
 
     const PER_HOP: f32 = HOP_DECAY * 0.8; // trust 0.8, lean 1
@@ -678,23 +675,23 @@ mod tests {
 
     #[test]
     fn one_version_per_root_and_never_self() {
-        let (mut r, agents) = town(5);
+        let (mut r, _) = town(5);
         let root = r.plant(0, 0, Proposition::Hoarder(1), 1.0);
         let hop = |parent, hearer, proposition| PendingHop { parent, teller: 0, hearer, confidence: 0.5, proposition };
 
         // Two mutations of one root reach agent 4: only the first is kept.
-        r.apply_hop(0, hop(root, 4, Proposition::Hoarder(2)), &agents);
-        r.apply_hop(0, hop(root, 4, Proposition::Hoarder(3)), &agents);
+        r.apply_hop(0, hop(root, 4, Proposition::Hoarder(2)));
+        r.apply_hop(0, hop(root, 4, Proposition::Hoarder(3)));
         assert_eq!(r.known[4].len(), 1);
         assert_eq!(r.claims[r.known[4][0].claim].proposition, Proposition::Hoarder(2));
 
         // A different root naming someone else is a separate rumor: kept.
         let other = r.plant(0, 0, Proposition::Hoarder(3), 1.0);
-        r.apply_hop(0, hop(other, 4, Proposition::Hoarder(3)), &agents);
+        r.apply_hop(0, hop(other, 4, Proposition::Hoarder(3)));
         assert_eq!(r.known[4].len(), 2);
 
         // The accused never takes the claim about themselves, but it still counts as told.
-        r.apply_hop(0, hop(root, 1, Proposition::Hoarder(1)), &agents);
+        r.apply_hop(0, hop(root, 1, Proposition::Hoarder(1)));
         assert!(r.known[1].is_empty());
         assert_eq!(r.known[0][0].times_told, 3);
     }
@@ -850,7 +847,11 @@ mod tests {
         assert!(hops.iter().any(|c| c.proposition != Proposition::Hoarder(1)), "no mutation in 200 checks");
         for c in hops {
             assert_eq!(c.root, root);
-            assert!(c.parent.is_some());
+            // The parent is exactly the claim the teller held: an earlier node, same root, in the teller's head.
+            let parent = c.parent.expect("a hop has a parent");
+            assert_eq!(r.claims[parent].hearer, c.teller.expect("a hop has a teller"));
+            assert_eq!(r.claims[parent].root, root);
+            assert!(r.known[r.claims[parent].hearer].iter().any(|k| k.claim == parent));
         }
     }
 
@@ -882,16 +883,19 @@ mod tests {
         // Clear line, but 4 tiles apart.
         assert!(!in_range(&world, p(4, 17), p(8, 17), HEAR_RANGE));
 
-        // A sure speaker on home 0's floor, a listener just outside the wall: no hop.
+        // End to end, with both outdoors and 2 tiles apart across home 0's corner, so `same_room` passes
+        // and only the wall on the line can stop it. A sure speaker: no hop, no sighting.
         let (mut r, mut agents) = town(2);
-        agents[0].pos = p(4, 19);
-        agents[1].pos = p(4, 17);
+        agents[0].pos = p(1, 19);
+        agents[1].pos = p(3, 17);
+        assert!(world.same_room(agents[0].pos, agents[1].pos));
         force_speech(&mut agents[0]);
         r.plant(0, 0, Proposition::DateMiscalculated(true), 1.0);
-        assert!(r.collect_hops(&world, &agents).is_empty());
+        for _ in 0..20 {
+            assert!(r.collect_hops(&world, &agents).is_empty());
+        }
         assert_eq!(r.known[0][0].times_told, 0, "nobody heard it");
 
-        // The same pair, with the one inside hoarding: no sighting through the wall either.
         let mut r = RumorEngine::new(1, 2);
         agents[0].doing = Doing::Busy(Action::Hoard, 5);
         r.record_sightings(0, &world, &agents);
@@ -922,13 +926,20 @@ mod tests {
         heard.sort();
         assert_eq!(heard, [1, 2, 3], "broadcast reaches everyone in range, not 4");
 
-        let (mut r, agents) = setup(Station::Townsfolk);
-        assert!((r.influence(&agents, 0) - 0.35).abs() < 1e-6);
-        for _ in 0..50 {
+        // Fear 0.5 makes it exactly the doc's 0.3. Speaking is no longer certain, so count checks that spoke.
+        let (mut r, mut agents) = setup(Station::Townsfolk);
+        agents[0].beliefs.fear = 0.5;
+        assert!((r.influence(&agents, 0) - 0.3).abs() < 1e-6);
+        let mut spoke = 0;
+        for _ in 0..100 {
             let hops = r.collect_hops(&world, &agents);
-            assert_eq!(hops.len(), 1, "one hearer below BROADCAST_INFLUENCE");
-            assert!((1..=3).contains(&hops[0].hearer));
+            assert!(hops.len() <= 1, "one hearer below BROADCAST_INFLUENCE: {}", hops.len());
+            if let [h] = &hops[..] {
+                assert!((1..=3).contains(&h.hearer));
+                spoke += 1;
+            }
         }
+        assert!(spoke > 0, "never spoke in 100 checks");
     }
 
     #[test]

@@ -61,7 +61,8 @@ derived   = 0.2 × (loyalty − 0.5)   prophet and priest
             0.1 × (fear − 0.5)      everyone else
 earned    ∈ [−0.2, +0.3], drifts toward 0 at 10% per in-game day
             +0.05  corroboration: hearer gets the same proposition from a different root;
-                   credited to whoever told the hearer first (none if that was a sighting)
+                   credited to whoever told the hearer first (none if that was a sighting,
+                   and none if the first teller is the one telling again: no corroborating yourself)
             +0.10  a hearer sights something matching a claim you told them
                    (paid in record_sightings: claim first, sighting second)
             −0.10  your claim reaches a hearer whose sighting contradicts it
