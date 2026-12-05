@@ -471,7 +471,7 @@ pub fn belief_feedback(agent: &mut Agent, proposition: Proposition, confidence: 
     }
 }
 
-// The design doc's test list. Remove `#[ignore]` from each one as you write it.
+// The design doc's test list.
 #[cfg(test)]
 mod tests {
     use super::*;

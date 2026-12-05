@@ -372,7 +372,8 @@ mod tests {
         let mut sim = Sim::new(42, Preset::Quick, 50);
         sim.agents[0].beliefs.loyalty = 0.5;
         sim.plant(0, Proposition::ProphetIsFraud(true), 1.0);
-        assert_eq!(sim.agents[0].beliefs.loyalty, 0.45);
+        let loyalty = sim.agents[0].beliefs.loyalty;
+        assert!((loyalty - 0.45).abs() < 1e-6, "{loyalty} != 0.45");
     }
 
     #[test]
