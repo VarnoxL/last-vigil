@@ -1,4 +1,6 @@
 mod agent;
+#[cfg(test)]
+mod audit;
 mod rng;
 mod rumor;
 mod sim;
