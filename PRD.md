@@ -103,7 +103,7 @@ This project is a game-like simulation of a haunted medieval town built around a
 - [x] Hoard action and sightings
 - [x] Ancestry log and JSON export (serde)
 - [ ] Unit tests for propagation and mutation
-- [ ] Belief feedback from accepted claims (after the tests above pass)
+- [x] Belief feedback from accepted claims (after the tests above pass)
 
 ### Phase 4 — Brain service and Tier 1/2 agents
 **Depends on:** Phase 3

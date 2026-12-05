@@ -1,6 +1,6 @@
 use crate::agent::{Action, Agent, Doing, SPECIAL_STATIONS};
 use crate::rng::Rng;
-use crate::rumor::{in_range, Claim, ClaimId, Proposition, RumorEngine, CHECK_EVERY, SIGHT_RANGE};
+use crate::rumor::{belief_feedback, in_range, Claim, ClaimId, Proposition, RumorEngine, CHECK_EVERY, SIGHT_RANGE};
 use crate::world::{BuildingKind, Pos, World};
 use serde::Serialize;
 
@@ -137,7 +137,20 @@ impl Sim {
     }
 
     pub fn plant(&mut self, agent: usize, proposition: Proposition, confidence: f32) -> ClaimId {
-        self.rumors.plant(self.tick, agent, proposition, confidence)
+        let id = self.rumors.plant(self.tick, agent, proposition, confidence);
+        self.feed_back(id);
+        id
+    }
+
+    /// Belief feedback for every claim pushed since `from`. Every new claim is an accepted one
+    /// (hop, sighting or plant), so this covers all of them in one place. Run after each rumor
+    /// phase rather than inside the engine: the engine only borrows `agents` immutably, and
+    /// nothing in a phase reads beliefs after its collect step, so applying afterwards matches.
+    fn feed_back(&mut self, from: ClaimId) {
+        // `rumors` and `agents` are separate fields, so one can be read while the other is mutated.
+        for c in &self.rumors.claims[from..] {
+            belief_feedback(&mut self.agents[c.hearer], c.proposition, c.confidence);
+        }
     }
 
     /// The `--dump` file.
@@ -223,6 +236,7 @@ impl Sim {
             };
         }
 
+        let before = self.rumors.claims.len();
         if tick % CHECK_EVERY == 0 {
             self.rumors.hearing_check(tick, &self.world, &self.agents);
             self.rumors.drift_earned(CHECK_EVERY, self.preset.ticks_per_day());
@@ -230,6 +244,8 @@ impl Sim {
         // Every tick, so a short hoard or a walk past can't slip between two checks. It draws no
         // rng, and it runs after the hops, so a claim told this check and sighted now pays the bonus.
         self.rumors.record_sightings(tick, &self.world, &self.agents);
+        // Neither phase reads beliefs, so one pass over both phases' new claims is the same as two.
+        self.feed_back(before);
     }
 
     /// Text frame of the town: `#` wall, `+` door, `=` road, `.` grass, and each agent
@@ -350,6 +366,14 @@ fn assign_stations(seed: u64, agents: &mut [Agent]) {
 mod tests {
     use super::*;
     use crate::agent::Station;
+
+    #[test]
+    fn planting_moves_the_hearers_beliefs() {
+        let mut sim = Sim::new(42, Preset::Quick, 50);
+        sim.agents[0].beliefs.loyalty = 0.5;
+        sim.plant(0, Proposition::ProphetIsFraud(true), 1.0);
+        assert_eq!(sim.agents[0].beliefs.loyalty, 0.45);
+    }
 
     #[test]
     fn dump_has_one_node_per_claim_with_id_and_bark() {
