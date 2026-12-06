@@ -169,7 +169,7 @@ Measured on `main` at `1f4a8ba` (after belief feedback, before stations). The fu
 ## Entry points
 
 - `Sim::plant(agent, proposition, confidence)` adds a root with `origin: Plant`. It is used by tests, the CLI, and later by the god role and omens.
-- `--plant hoarder:7` plants a claim in agent 0 at tick 0, at confidence 1.0. Forms: `doom|fraud|date:true|false`, `hoarder:<id>` (id below the agent count).
+- `--plant hoarder:7` plants a claim in agent 0 at tick 0, at confidence 1.0. Forms: `doom|fraud|date:true|false`, `hoarder:<id>` (id below the agent count, and not 0: agent 0 is the planter).
 - `--dump <file>` (needs a tick count) writes `{ seed, tick, claims: [...] }` at the end of a headless run, one flat node per claim (with its `id` and `bark`), using serde/serde_json. Enums use serde's default external tagging: `"origin": "Hop"`, `"proposition": {"Hoarder": 7}` or `{"DoomIsReal": true}`. The client reads it as a union keyed on the variant name.
 
 ## Tests

@@ -429,34 +429,48 @@ pub fn in_range(world: &World, a: Pos, b: Pos, range: u16) -> bool {
     // from the smaller endpoint to keep the answer symmetric.
     let (a, b) = if (a.x, a.y) <= (b.x, b.y) { (a, b) } else { (b, a) };
     // A doorway sees past the wall it sits in: a shallow line out of a door steps onto the wall
-    // tile beside it in both Bresenham directions, which would hide most of the doorstep.
-    let door_side = |p: Pos| {
+    // tile beside it (the jamb) in both Bresenham directions, which would hide most of the doorstep.
+    let jamb = |p: Pos| {
         [a, b].iter().any(|&e| world.tile(e) == Tile::Door && e.x.abs_diff(p.x) + e.y.abs_diff(p.y) == 1)
     };
-    // Any other wall tile on the line blocks. Rooms are plain rectangles, so this
-    // only bites outdoors (a line across a building corner).
-    let (x1, y1) = (b.x as i32, b.y as i32);
-    let (mut x, mut y) = (a.x as i32, a.y as i32);
-    let (dx, dy) = ((x1 - x).abs(), -(y1 - y).abs());
-    let (sx, sy) = ((x1 - x).signum(), (y1 - y).signum());
-    let mut err = dx + dy;
-    loop {
-        let p = Pos { x: x as u16, y: y as u16 };
-        if world.tile(p) == Tile::Wall && !door_side(p) {
-            return false;
+    // Walks from -> to. None: hit a wall that isn't a jamb. Some(true): stepped on a jamb.
+    let walk = |from: Pos, to: Pos| -> Option<bool> {
+        let (x1, y1) = (to.x as i32, to.y as i32);
+        let (mut x, mut y) = (from.x as i32, from.y as i32);
+        let (dx, dy) = ((x1 - x).abs(), -(y1 - y).abs());
+        let (sx, sy) = ((x1 - x).signum(), (y1 - y).signum());
+        let mut err = dx + dy;
+        let mut on_jamb = false;
+        loop {
+            let p = Pos { x: x as u16, y: y as u16 };
+            if world.tile(p) == Tile::Wall {
+                if !jamb(p) {
+                    return None;
+                }
+                on_jamb = true;
+            }
+            if x == x1 && y == y1 {
+                return Some(on_jamb);
+            }
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y += sy;
+            }
         }
-        if x == x1 && y == y1 {
-            return true;
-        }
-        let e2 = 2 * err;
-        if e2 >= dy {
-            err += dy;
-            x += sx;
-        }
-        if e2 <= dx {
-            err += dx;
-            y += sy;
-        }
+    };
+    // Any other wall tile on the line blocks. Rooms are plain rectangles, so this only bites
+    // outdoors (a line across a building corner). A line that only got through by skipping a jamb
+    // must also clear the reverse walk, or a shallow line past the doorstep would skip the jamb and
+    // see through the next wall along.
+    match walk(a, b) {
+        None => false,
+        Some(false) => true,
+        Some(true) => walk(b, a).is_some(),
     }
 }
 
@@ -917,6 +931,12 @@ mod tests {
                     }
                 }
             }
+        }
+        // One tile past the doorstep, a shallow line skips the jamb and would cross the next wall
+        // along (tavern (42,26), home corner (6,21)). Sight range reaches it; the wall must still block.
+        for (d, t) in [(Pos { x: 40, y: 26 }, Pos { x: 44, y: 25 }), (Pos { x: 4, y: 21 }, Pos { x: 8, y: 22 })] {
+            assert!(!in_range(&world, d, t, SIGHT_RANGE), "{d:?} sees {t:?} through a wall");
+            assert!(!in_range(&world, t, d, SIGHT_RANGE), "{t:?} sees {d:?} through a wall");
         }
     }
 
