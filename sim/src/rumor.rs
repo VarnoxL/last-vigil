@@ -1,9 +1,6 @@
 //! Rumor engine (Phase 3). Design: docs/rumor-engine.md; why claims are arena nodes: ADR 0004.
 //!
-//! The hearing check and sightings run from `Sim::tick`. Every remaining `todo!()` is a piece to build.
-
-// Remove once the remaining `todo!()`s are built and wired in.
-#![allow(dead_code, unused_variables)]
+//! The hearing check and sightings run from `Sim::tick`.
 
 use crate::agent::{Action, Agent, Doing, Station};
 use crate::rng::Rng;
@@ -137,6 +134,15 @@ impl RumorEngine {
     /// The new node is a root: no parent, no teller, and `root` is its own id, so every hop that
     /// spreads from it traces back here. Used by tests, `--plant`, and later the god role and omens.
     pub fn plant(&mut self, tick: u64, agent: usize, proposition: Proposition, confidence: f32) -> ClaimId {
+        let n = self.known.len();
+        debug_assert!(agent < n, "plant into agent {agent}, but there are {n}");
+        if let Proposition::Hoarder(id) = proposition {
+            debug_assert!(id < n, "accuses agent {id}, but there are {n}");
+            // The accused rejects `Hoarder(themselves)` on a hop; a plant mustn't sneak around that.
+            debug_assert!(id != agent, "agent {agent} can't be planted with an accusation of themselves");
+        }
+        // Belief feedback only keeps beliefs in 0..1 for confidence in 0..1.
+        debug_assert!((0.0..=1.0).contains(&confidence), "confidence {confidence} outside 0..1");
         self.push_root(tick, agent, Origin::Plant, proposition, confidence)
     }
 
@@ -176,7 +182,7 @@ impl RumorEngine {
     pub fn hearing_check(&mut self, tick: u64, world: &World, agents: &[Agent]) {
         let hops = self.collect_hops(world, agents);
         for hop in hops {
-            self.apply_hop(tick, hop, agents);
+            self.apply_hop(tick, hop);
         }
     }
 
@@ -223,7 +229,7 @@ impl RumorEngine {
     /// Phase 2: every hop that was spoken bumps the teller's `times_told` and pays the sighting
     /// penalty, accepted or not. Then drop it below `MIN_CONFIDENCE` or on a same-root repeat;
     /// otherwise credit corroboration, push the node and add it to the hearer's `known`.
-    fn apply_hop(&mut self, tick: u64, hop: PendingHop, agents: &[Agent]) {
+    fn apply_hop(&mut self, tick: u64, hop: PendingHop) {
         let root = self.claims[hop.parent].root;
         let told = self.known[hop.teller].iter_mut().find(|k| k.claim == hop.parent);
         told.expect("teller holds the claim they told").times_told += 1;
@@ -398,13 +404,13 @@ impl RumorEngine {
         }
     }
 
-    /// Shrink earned influence toward 0 by 10% a day (`EARNED_DRIFT_PER_DAY`), compounded over
-    /// the ticks elapsed, so a day is exactly 10% however it's split into calls. Multiplying by a factor
-    /// in 0..1 never crosses 0 or leaves the range, so no clamp.
-    pub fn drift_earned(&mut self, ticks: u64, ticks_per_day: u64) {
-        let keep = (1.0 - EARNED_DRIFT_PER_DAY).powf(ticks as f32 / ticks_per_day as f32);
+    /// Shrink earned influence toward 0 by `EARNED_DRIFT_PER_DAY`. Called once per in-game day.
+    /// A plain multiply, not `powf`: `powf` goes through the platform's math library and isn't
+    /// bit-identical across OSes, which would break replay (ADR 0003). Multiplying by a factor in 0..1
+    /// never crosses 0 or leaves the range, so no clamp.
+    pub fn drift_earned(&mut self) {
         for e in &mut self.earned {
-            *e *= keep;
+            *e *= 1.0 - EARNED_DRIFT_PER_DAY;
         }
     }
 }
@@ -422,29 +428,49 @@ pub fn in_range(world: &World, a: Pos, b: Pos, range: u16) -> bool {
     // Bresenham can step through different tiles a→b than b→a, so always walk
     // from the smaller endpoint to keep the answer symmetric.
     let (a, b) = if (a.x, a.y) <= (b.x, b.y) { (a, b) } else { (b, a) };
-    // Any wall tile on the line blocks. Rooms are plain rectangles, so this
-    // only bites outdoors (a line across a building corner).
-    let (x1, y1) = (b.x as i32, b.y as i32);
-    let (mut x, mut y) = (a.x as i32, a.y as i32);
-    let (dx, dy) = ((x1 - x).abs(), -(y1 - y).abs());
-    let (sx, sy) = ((x1 - x).signum(), (y1 - y).signum());
-    let mut err = dx + dy;
-    loop {
-        if world.tile(Pos { x: x as u16, y: y as u16 }) == Tile::Wall {
-            return false;
+    // A doorway sees past the wall it sits in: a shallow line out of a door steps onto the wall
+    // tile beside it (the jamb) in both Bresenham directions, which would hide most of the doorstep.
+    let jamb = |p: Pos| {
+        [a, b].iter().any(|&e| world.tile(e) == Tile::Door && e.x.abs_diff(p.x) + e.y.abs_diff(p.y) == 1)
+    };
+    // Walks from -> to. None: hit a wall that isn't a jamb. Some(true): stepped on a jamb.
+    let walk = |from: Pos, to: Pos| -> Option<bool> {
+        let (x1, y1) = (to.x as i32, to.y as i32);
+        let (mut x, mut y) = (from.x as i32, from.y as i32);
+        let (dx, dy) = ((x1 - x).abs(), -(y1 - y).abs());
+        let (sx, sy) = ((x1 - x).signum(), (y1 - y).signum());
+        let mut err = dx + dy;
+        let mut on_jamb = false;
+        loop {
+            let p = Pos { x: x as u16, y: y as u16 };
+            if world.tile(p) == Tile::Wall {
+                if !jamb(p) {
+                    return None;
+                }
+                on_jamb = true;
+            }
+            if x == x1 && y == y1 {
+                return Some(on_jamb);
+            }
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y += sy;
+            }
         }
-        if x == x1 && y == y1 {
-            return true;
-        }
-        let e2 = 2 * err;
-        if e2 >= dy {
-            err += dy;
-            x += sx;
-        }
-        if e2 <= dx {
-            err += dx;
-            y += sy;
-        }
+    };
+    // Any other wall tile on the line blocks. Rooms are plain rectangles, so this only bites
+    // outdoors (a line across a building corner). A line that only got through by skipping a jamb
+    // must also clear the reverse walk, or a shallow line past the doorstep would skip the jamb and
+    // see through the next wall along.
+    match walk(a, b) {
+        None => false,
+        Some(false) => true,
+        Some(true) => walk(b, a).is_some(),
     }
 }
 
@@ -565,22 +591,11 @@ mod tests {
 
     #[test]
     fn earned_drifts_ten_percent_a_day() {
-        let day = 2400;
-        let start = || {
-            let mut r = RumorEngine::new(1, 3);
-            r.earned = vec![0.3, -0.2, 0.0];
-            r
-        };
-        let (mut r, mut whole) = (start(), start());
-        for _ in 0..day / CHECK_EVERY {
-            r.drift_earned(CHECK_EVERY, day);
-        }
-        whole.drift_earned(day, day);
+        let mut r = RumorEngine::new(1, 3);
+        r.earned = vec![0.3, -0.2, 0.0];
+        r.drift_earned();
         for (got, want) in r.earned.iter().zip([0.27, -0.18, 0.0]) {
-            assert!((got - want).abs() < 1e-4, "got {got}, want {want}");
-        }
-        for (a, b) in r.earned.iter().zip(&whole.earned) {
-            assert!((a - b).abs() < 1e-4, "step size changed the result: {a} vs {b}");
+            assert!((got - want).abs() < 1e-6, "got {got}, want {want}");
         }
     }
 
@@ -602,7 +617,7 @@ mod tests {
         let parent = r.known[teller].last().expect("teller knows something").claim;
         let proposition = r.claims[parent].proposition;
         let confidence = r.hearer_confidence(parent, proposition, r.influence(agents, teller), agents, hearer);
-        r.apply_hop(0, PendingHop { parent, teller, hearer, confidence, proposition }, agents);
+        r.apply_hop(0, PendingHop { parent, teller, hearer, confidence, proposition });
     }
 
     const PER_HOP: f32 = HOP_DECAY * 0.8; // trust 0.8, lean 1
@@ -641,7 +656,7 @@ mod tests {
 
     #[test]
     fn contradicting_sighting_cuts_lean_and_costs_teller() {
-        let (mut r, agents) = town(2);
+        let (mut r, agents) = town(10);
         // No sightings exist until Action::Hoard, so fake one: agent 1 saw agent 5 hoarding.
         r.claims.push(Claim {
             origin: Origin::Sighting,
@@ -669,23 +684,23 @@ mod tests {
 
     #[test]
     fn one_version_per_root_and_never_self() {
-        let (mut r, agents) = town(5);
+        let (mut r, _) = town(5);
         let root = r.plant(0, 0, Proposition::Hoarder(1), 1.0);
         let hop = |parent, hearer, proposition| PendingHop { parent, teller: 0, hearer, confidence: 0.5, proposition };
 
         // Two mutations of one root reach agent 4: only the first is kept.
-        r.apply_hop(0, hop(root, 4, Proposition::Hoarder(2)), &agents);
-        r.apply_hop(0, hop(root, 4, Proposition::Hoarder(3)), &agents);
+        r.apply_hop(0, hop(root, 4, Proposition::Hoarder(2)));
+        r.apply_hop(0, hop(root, 4, Proposition::Hoarder(3)));
         assert_eq!(r.known[4].len(), 1);
         assert_eq!(r.claims[r.known[4][0].claim].proposition, Proposition::Hoarder(2));
 
         // A different root naming someone else is a separate rumor: kept.
         let other = r.plant(0, 0, Proposition::Hoarder(3), 1.0);
-        r.apply_hop(0, hop(other, 4, Proposition::Hoarder(3)), &agents);
+        r.apply_hop(0, hop(other, 4, Proposition::Hoarder(3)));
         assert_eq!(r.known[4].len(), 2);
 
         // The accused never takes the claim about themselves, but it still counts as told.
-        r.apply_hop(0, hop(root, 1, Proposition::Hoarder(1)), &agents);
+        r.apply_hop(0, hop(root, 1, Proposition::Hoarder(1)));
         assert!(r.known[1].is_empty());
         assert_eq!(r.known[0][0].times_told, 3);
     }
@@ -841,7 +856,11 @@ mod tests {
         assert!(hops.iter().any(|c| c.proposition != Proposition::Hoarder(1)), "no mutation in 200 checks");
         for c in hops {
             assert_eq!(c.root, root);
-            assert!(c.parent.is_some());
+            // The parent is exactly the claim the teller held: an earlier node, same root, in the teller's head.
+            let parent = c.parent.expect("a hop has a parent");
+            assert_eq!(r.claims[parent].hearer, c.teller.expect("a hop has a teller"));
+            assert_eq!(r.claims[parent].root, root);
+            assert!(r.known[r.claims[parent].hearer].iter().any(|k| k.claim == parent));
         }
     }
 
@@ -873,20 +892,52 @@ mod tests {
         // Clear line, but 4 tiles apart.
         assert!(!in_range(&world, p(4, 17), p(8, 17), HEAR_RANGE));
 
-        // A sure speaker on home 0's floor, a listener just outside the wall: no hop.
+        // End to end, with both outdoors and 2 tiles apart across home 0's corner, so `same_room` passes
+        // and only the wall on the line can stop it. A sure speaker: no hop, no sighting.
         let (mut r, mut agents) = town(2);
-        agents[0].pos = p(4, 19);
-        agents[1].pos = p(4, 17);
+        agents[0].pos = p(1, 19);
+        agents[1].pos = p(3, 17);
+        assert!(world.same_room(agents[0].pos, agents[1].pos));
         force_speech(&mut agents[0]);
         r.plant(0, 0, Proposition::DateMiscalculated(true), 1.0);
-        assert!(r.collect_hops(&world, &agents).is_empty());
+        for _ in 0..20 {
+            assert!(r.collect_hops(&world, &agents).is_empty());
+        }
         assert_eq!(r.known[0][0].times_told, 0, "nobody heard it");
 
-        // The same pair, with the one inside hoarding: no sighting through the wall either.
         let mut r = RumorEngine::new(1, 2);
         agents[0].doing = Doing::Busy(Action::Hoard, 5);
         r.record_sightings(0, &world, &agents);
         assert!(r.known[1].is_empty(), "walls block sight");
+    }
+
+    #[test]
+    fn every_door_sees_its_doorstep() {
+        // Crowds stand on doors (Eat, Socialize and Pray goals), so a doorway must reach every outdoor
+        // tile in front of it within hearing range. Bresenham one way clipped the wall beside the door
+        // at offsets like (-2, ±1) and (3, ±1).
+        let world = World::town();
+        for b in &world.buildings {
+            let d = b.door;
+            // Outside is whichever side of the door isn't in the building. Check every outdoor tile in
+            // front of the door and every floor tile behind it; tiles beside the building are rightly hidden.
+            let out: i32 = if world.room_of(Pos { x: d.x, y: d.y + 1 }).is_none() { 1 } else { -1 };
+            for dy in (1..=HEAR_RANGE as i32).flat_map(|k| [k, -k]) {
+                for dx in -(HEAR_RANGE as i32)..=HEAR_RANGE as i32 {
+                    let t = Pos { x: (d.x as i32 + dx) as u16, y: (d.y as i32 + dy) as u16 };
+                    let want = if dy.signum() == out { world.room_of(t).is_none() } else { world.tile(t) == Tile::Floor };
+                    if want {
+                        assert!(in_range(&world, d, t, HEAR_RANGE), "{:?} door {d:?} can't reach {t:?}", b.kind);
+                    }
+                }
+            }
+        }
+        // One tile past the doorstep, a shallow line skips the jamb and would cross the next wall
+        // along (tavern (42,26), home corner (6,21)). Sight range reaches it; the wall must still block.
+        for (d, t) in [(Pos { x: 40, y: 26 }, Pos { x: 44, y: 25 }), (Pos { x: 4, y: 21 }, Pos { x: 8, y: 22 })] {
+            assert!(!in_range(&world, d, t, SIGHT_RANGE), "{d:?} sees {t:?} through a wall");
+            assert!(!in_range(&world, t, d, SIGHT_RANGE), "{t:?} sees {d:?} through a wall");
+        }
     }
 
     #[test]
@@ -913,13 +964,20 @@ mod tests {
         heard.sort();
         assert_eq!(heard, [1, 2, 3], "broadcast reaches everyone in range, not 4");
 
-        let (mut r, agents) = setup(Station::Townsfolk);
-        assert!((r.influence(&agents, 0) - 0.35).abs() < 1e-6);
-        for _ in 0..50 {
+        // Fear 0.5 makes it exactly the doc's 0.3. Speaking is no longer certain, so count checks that spoke.
+        let (mut r, mut agents) = setup(Station::Townsfolk);
+        agents[0].beliefs.fear = 0.5;
+        assert!((r.influence(&agents, 0) - 0.3).abs() < 1e-6);
+        let mut spoke = 0;
+        for _ in 0..100 {
             let hops = r.collect_hops(&world, &agents);
-            assert_eq!(hops.len(), 1, "one hearer below BROADCAST_INFLUENCE");
-            assert!((1..=3).contains(&hops[0].hearer));
+            assert!(hops.len() <= 1, "one hearer below BROADCAST_INFLUENCE: {}", hops.len());
+            if let [h] = &hops[..] {
+                assert!((1..=3).contains(&h.hearer));
+                spoke += 1;
+            }
         }
+        assert!(spoke > 0, "never spoke in 100 checks");
     }
 
     #[test]

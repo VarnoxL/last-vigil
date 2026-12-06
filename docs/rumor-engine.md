@@ -61,7 +61,8 @@ derived   = 0.2 × (loyalty − 0.5)   prophet and priest
             0.1 × (fear − 0.5)      everyone else
 earned    ∈ [−0.2, +0.3], drifts toward 0 at 10% per in-game day
             +0.05  corroboration: hearer gets the same proposition from a different root;
-                   credited to whoever told the hearer first (none if that was a sighting)
+                   credited to whoever told the hearer first (none if that was a sighting,
+                   and none if the first teller is the one telling again: no corroborating yourself)
             +0.10  a hearer sights something matching a claim you told them
                    (paid in record_sightings: claim first, sighting second)
             −0.10  your claim reaches a hearer whose sighting contradicts it
@@ -107,7 +108,7 @@ Decided when building it (`.scratch/hoard/spec.md`):
 - **Draw order:** Hoard is a candidate in `choose` only for the hoarder, and only when the gate passes, so nobody else draws an extra jitter. The hoarder's extra draw still shifts later sim-rng draws, so seeded runs change from the first time it's offered. `record_sightings` draws nothing.
 - On seed 42 (Quick), the gate passes about 5 times a run, all at the home door after sleeping. The market and tavern are too crowded.
 
-Drift, decided when building it: `earned *= 0.9^(ticks / ticks_per_day)`, run after the hearing check every `CHECK_EVERY` ticks. It compounds, so a day is exactly 10% however it's split. It never crosses 0, so it needs no clamp. On Quick (3 days) a +0.3 is still about +0.22 at the end.
+Drift: `earned *= 0.9`, once at the end of each in-game day (`tick % ticks_per_day == 0`). It was `0.9^(ticks / ticks_per_day)` every check until the audit: `powf` isn't bit-identical across platforms, which breaks replay (ADR 0003), so it's now a daily step with plain multiplication. It never crosses 0, so it needs no clamp. On Quick (3 days) a +0.3 is still about +0.22 at the end.
 
 ## Belief feedback (build last)
 
@@ -168,7 +169,7 @@ Measured on `main` at `1f4a8ba` (after belief feedback, before stations). The fu
 ## Entry points
 
 - `Sim::plant(agent, proposition, confidence)` adds a root with `origin: Plant`. It is used by tests, the CLI, and later by the god role and omens.
-- `--plant hoarder:7` plants a claim in agent 0 at tick 0, at confidence 1.0. Forms: `doom|fraud|date:true|false`, `hoarder:<id>` (id below the agent count).
+- `--plant hoarder:7` plants a claim in agent 0 at tick 0, at confidence 1.0. Forms: `doom|fraud|date:true|false`, `hoarder:<id>` (id below the agent count, and not 0: agent 0 is the planter).
 - `--dump <file>` (needs a tick count) writes `{ seed, tick, claims: [...] }` at the end of a headless run, one flat node per claim (with its `id` and `bark`), using serde/serde_json. Enums use serde's default external tagging: `"origin": "Hop"`, `"proposition": {"Hoarder": 7}` or `{"DoomIsReal": true}`. The client reads it as a union keyed on the variant name.
 
 ## Tests

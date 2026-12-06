@@ -1,4 +1,6 @@
 mod agent;
+#[cfg(test)]
+mod audit;
 mod rng;
 mod rumor;
 mod sim;
@@ -37,16 +39,27 @@ fn main() {
                 {
                     usage(&format!("--plant hoarder:{id}: there are only {AGENT_COUNT} agents"));
                 }
+                if p == Proposition::Hoarder(0) {
+                    usage("--plant hoarder:0: agent 0 is the planter and knows they aren't hoarding");
+                }
                 plant = Some(p);
             }
             "--dump" => dump = Some(raw.next().unwrap_or_else(|| usage("--dump needs a file"))),
-            flag if flag.starts_with("--") => usage(&format!("unknown flag {flag}")),
+            // Single dash too, so `-5` is an error rather than a tick count that fails to parse.
+            flag if flag.starts_with('-') => usage(&format!("unknown flag {flag}")),
             _ => args.push(arg),
         }
     }
-    let limit: Option<u64> = args.first().and_then(|s| s.parse().ok());
-    let seed: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1);
-    let preset = args.get(2).and_then(|s| Preset::parse(s)).unwrap_or(Preset::Standard);
+    if args.len() > 3 {
+        usage("too many arguments");
+    }
+    // A missing argument gets its default; a malformed one is an error, never a silent default.
+    let limit: Option<u64> =
+        args.first().map(|s| s.parse().unwrap_or_else(|_| usage(&format!("bad tick count {s}"))));
+    let seed: u64 = args.get(1).map_or(1, |s| s.parse().unwrap_or_else(|_| usage(&format!("bad seed {s}"))));
+    let preset = args
+        .get(2)
+        .map_or(Preset::Standard, |s| Preset::parse(s).unwrap_or_else(|| usage(&format!("bad preset {s}"))));
 
     if dump.is_some() && limit.is_none() {
         usage("--dump needs a tick count");
@@ -68,7 +81,9 @@ fn main() {
             let elapsed = start.elapsed();
             print!("{}", sim.render());
             println!("{}", sim.summary());
-            println!("{n} ticks in {elapsed:.2?} ({:.4} ms/tick)", elapsed.as_secs_f64() * 1000.0 / n as f64);
+            if n > 0 {
+                println!("{n} ticks in {elapsed:.2?} ({:.4} ms/tick)", elapsed.as_secs_f64() * 1000.0 / n as f64);
+            }
             if let Some(path) = dump {
                 let text = serde_json::to_string_pretty(&sim.dump(seed)).expect("dump serializes");
                 if let Err(e) = std::fs::write(&path, text) {

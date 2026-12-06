@@ -51,7 +51,7 @@ This project is a game-like simulation of a haunted medieval town built around a
 
 - **Sim ↔ client:** websocket, JSON snapshots/deltas. **Sim ↔ brain:** local HTTP (sim sends decision requests, brain returns structured results). Rust never calls the LLM directly; this keeps all prompting in Python.
 - **Tiers.** T0 crowd (30–50): no LLM, utility-AI state machines, beliefs as numbers, canned barks. T1 townsfolk (10–15): 1–3B model, event-driven (hear rumor, meet someone). T2 key figures (3–5): 7–8B model with memory retrieval and reflection. *Static tiers first; dynamic promotion/demotion by narrative involvement comes after the basics work.*
-- **Rumor model (hybrid).** A rumor is a structured claim `(id, subject, predicate, source, confidence, hops, truth_link)` that Rust tracks and mutates (confidence decay, detail swaps). On each hop, the brain rewrites the wording, so ancestry stays queryable while text distorts organically. T0 agents repeat the nearest canned form.
+- **Rumor model (hybrid).** A rumor is a structured claim `(id, subject, predicate, source, confidence, hops)` that Rust tracks and mutates (confidence decay, detail swaps). On each hop, the brain rewrites the wording, so ancestry stays queryable while text distorts organically. T0 agents repeat the nearest canned form.
 - **Hidden truth.** Generated at run start from a seed: e.g. prophet is a fraud, someone hoards supplies, the date was a miscalculation, the doom is real. One field is `doom_is_real`, randomized. Agents never see this; ghosts hold true fragments.
 - **Ghosts.** Know past events, cannot speak plainly. They emit omens, dreams, and speak through mediums; each message enters the rumor engine as a new claim with low clarity.
 - **Doomsday countdown.** A global clock agents are aware of. Fear, loyalty, and belief parameters shift as it approaches; behaviors include panic, hoarding, flight, penance, denial, mutiny. At zero, outcome follows `doom_is_real`.
@@ -104,6 +104,7 @@ This project is a game-like simulation of a haunted medieval town built around a
 - [x] Ancestry log and JSON export (serde)
 - [x] Unit tests for propagation and mutation
 - [x] Belief feedback from accepted claims (after the tests above pass)
+  - Result 2026-12-05: a claim planted with `--plant` spreads by proximity, decays and mutates per hop, and dumps as an ancestry tree with `--dump`. The Phase 1–3 audit ran 240 CLI runs and about 480 invariant-checked runs and found no invariant breaks; determinism holds. Cost ~0.001–0.002 ms/tick. Tuning is still open: spread is 5–10× too fast and feedback too weak (baseline in docs/rumor-engine.md § Tuning).
 
 ### Phase 4 — Brain service and Tier 1/2 agents
 **Depends on:** Phase 3
