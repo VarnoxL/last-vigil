@@ -1,4 +1,4 @@
-use crate::agent::{Action, Agent, Doing, SPECIAL_STATIONS};
+use crate::agent::{Action, Agent, Doing, Station, SPECIAL_STATIONS};
 use crate::rng::Rng;
 use crate::rumor::{belief_feedback, in_range, Claim, ClaimId, Proposition, RumorEngine, CHECK_EVERY, SIGHT_RANGE};
 use crate::world::{BuildingKind, Pos, World};
@@ -7,6 +7,7 @@ use serde::Serialize;
 pub const TICKS_PER_SEC: u64 = 10;
 /// Ticks per tile walked (0.3 s).
 const STEP_TICKS: u64 = 3;
+const CLERGY_BELIEF_FLOOR: f32 = 0.7;
 
 /// Run length: countdown days and real minutes per in-game day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -350,11 +351,7 @@ fn duration(action: Action, day: f32) -> u64 {
 
 /// Give `SPECIAL_STATIONS` to distinct random agents. Own rng stream, so the sim rng's draws
 /// (needs, beliefs, movement) are unchanged. Rumor spread does change, since stations feed `influence`.
-///
-/// TODO: stations don't affect behavior yet. docs/rumor-engine.md wants the tavern keeper working
-/// at the tavern and the prophet and priest favoring the chapel.
-/// TODO(open question): religious stations draw beliefs like townsfolk, so a prophet can roll
-/// loyalty near 0 (influence ~0.7) and rarely pray. Decide whether they get adjusted beliefs.
+/// See "Stations and influence" in docs/rumor-engine.md for behavior and starting beliefs.
 fn assign_stations(seed: u64, agents: &mut [Agent]) {
     let mut rng = Rng::new(seed ^ 0x53_5441_5449_4F4E); // "STATION"
     let mut ids: Vec<usize> = (0..agents.len()).collect();
@@ -364,13 +361,56 @@ fn assign_stations(seed: u64, agents: &mut [Agent]) {
         }
         let id = ids.swap_remove(rng.below(ids.len()));
         agents[id].station = station;
+        if matches!(station, Station::Prophet | Station::Priest) {
+            let beliefs = &mut agents[id].beliefs;
+            beliefs.faith = beliefs.faith.max(CLERGY_BELIEF_FLOOR);
+            beliefs.loyalty = beliefs.loyalty.max(CLERGY_BELIEF_FLOOR);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::Station;
+    use crate::agent::{Beliefs, Needs};
+
+    #[test]
+    fn station_bonus_changes_action_choice() {
+        let mut sim = Sim::new(42, Preset::Quick, 1);
+        let agent = &mut sim.agents[0];
+        // Eat leads Socialize and Pray by 0.15, more than the jitter in either direction.
+        agent.needs = Needs { hunger: 0.55, fatigue: 0.0, loneliness: 0.5 };
+        agent.beliefs = Beliefs { faith: 1.0, fear: 0.2, loyalty: 0.8 };
+        for (station, expected) in [
+            (Station::Townsfolk, Action::Eat),
+            (Station::Elder, Action::Eat),
+            (Station::Beggar, Action::Eat),
+            (Station::TavernKeeper, Action::Socialize),
+            (Station::Prophet, Action::Pray),
+            (Station::Priest, Action::Pray),
+        ] {
+            agent.station = station;
+            assert_eq!(agent.choose(&mut Rng::new(42), false, 0.0), expected, "{station:?}");
+        }
+    }
+
+    #[test]
+    fn only_clergy_get_a_starting_belief_floor() {
+        for seed in 0..32 {
+            let mut sim = Sim::new(seed, Preset::Quick, 50);
+            let mut rng = Rng::new(seed);
+            Truth::generate(&mut rng, sim.agents.len());
+            for agent in &sim.agents {
+                let rolled = Agent::new(agent.home, agent.pos, &mut rng).beliefs;
+                let clergy = matches!(agent.station, Station::Prophet | Station::Priest);
+                let floor = if clergy { 0.7 } else { 0.0 };
+                assert_eq!(agent.beliefs.faith, rolled.faith.max(floor));
+                assert_eq!(agent.beliefs.loyalty, rolled.loyalty.max(floor));
+                assert_eq!(agent.beliefs.fear, rolled.fear);
+            }
+            assert_eq!(sim.rng.next_u64(), rng.next_u64());
+        }
+    }
 
     #[test]
     fn planting_moves_the_hearers_beliefs() {

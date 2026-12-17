@@ -1,6 +1,8 @@
 use crate::rng::Rng;
 use crate::world::Pos;
 
+const STATION_BONUS: f32 = 0.3;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Eat,
@@ -118,7 +120,14 @@ impl Agent {
         ]
         .into_iter()
         .chain(may_hoard.then_some((Action::Hoard, n.hunger * (0.5 + urgency))))
-        .map(|(a, s)| (a, s + rng.unit() * 0.1))
+        .map(|(a, s)| {
+            let bonus = match (self.station, a) {
+                (Station::TavernKeeper, Action::Socialize)
+                | (Station::Prophet | Station::Priest, Action::Pray) => STATION_BONUS,
+                _ => 0.0,
+            };
+            (a, s + bonus + rng.unit() * 0.1)
+        })
         .max_by(|x, y| x.1.total_cmp(&y.1))
         .unwrap()
         .0
