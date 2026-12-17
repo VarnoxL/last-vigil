@@ -49,7 +49,7 @@ pub struct RumorEngine {
 
 Stations are assigned from the seed. The tavern keeper works at the tavern, and the prophet and priest favor the chapel. The hoarder can be any station.
 
-Decided 2026-11-28, built after `belief_feedback` and before tuning:
+Station behavior and the clergy belief floor are built. The bonus still awaits tuning.
 
 - **Behavior is a utility bonus, +0.3 to start.** The tavern keeper gets it on Socialize, and the prophet and priest get it on Pray. There's no new action. Hunger or fatigue that is really urgent still wins. The size is tuned in the joint pass.
 - **Elders and beggars get no behavior.** Their station only sets base influence.
