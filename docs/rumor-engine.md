@@ -28,13 +28,14 @@ pub struct RumorEngine {
     pub claims: Vec<Claim>,     // arena, never shrinks
     pub known: Vec<Vec<Known>>, // known[agent_id]
     pub earned: Vec<f32>,       // earned influence per agent
+    contradicted: BTreeSet<(usize, usize, ClaimId)>, // (teller, hearer, root) charged the contradict penalty
     rng: Rng,                   // forked from the seed: Rng::new(seed ^ CONST)
 }
 ```
 
 - `Agent` gains only `station: Station`. `Sim` gains `rumors: RumorEngine`.
 - `Proposition::bark()` returns a canned line for printing and the dump. Claims store no text until Phase 4.
-- Everything is `Vec`, indexed by id, and never a `HashMap` (ADR 0003).
+- Everything is a `Vec` indexed by id, plus the `contradicted` `BTreeSet`; never a `HashMap` or `HashSet` (ADR 0003).
 
 ## Stations and influence
 

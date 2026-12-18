@@ -107,7 +107,7 @@ pub struct PendingHop {
     pub proposition: Proposition,
 }
 
-/// All `Vec`, indexed by id, never `HashMap` (ADR 0003): `Debug` is the determinism fingerprint.
+/// All `Vec` indexed by id, plus one `BTreeSet`; never `HashMap` or `HashSet` (ADR 0003): `Debug` is the determinism fingerprint.
 #[derive(Debug)]
 pub struct RumorEngine {
     /// Arena; never shrinks.
@@ -117,6 +117,7 @@ pub struct RumorEngine {
     /// Earned influence per agent, in `EARNED_MIN..=EARNED_MAX`.
     pub earned: Vec<f32>,
     /// (teller, hearer, root) already charged the contradict penalty. Sorted for deterministic debug output.
+    /// At most teller × hearer × root entries and never pruned; fine at 50 agents.
     contradicted: BTreeSet<(usize, usize, ClaimId)>,
     rng: Rng,
 }
@@ -692,7 +693,7 @@ mod tests {
     #[test]
     fn contradict_penalty_once_per_teller_hearer_and_root() {
         let (mut r, agents) = town(10);
-        for hearer in [1, 2] {
+        for hearer in [1, 2, 4] {
             let claim = r.claims.len();
             r.claims.push(Claim {
                 origin: Origin::Sighting,
@@ -714,6 +715,22 @@ mod tests {
         assert_eq!(r.earned[0], SIGHTING_CONTRADICT_PENALTY);
         tell(&mut r, &agents, 0, 2);
         assert_eq!(r.earned[0], 2.0 * SIGHTING_CONTRADICT_PENALTY);
+
+        // A different teller of the same root to the same hearer is charged too.
+        let root = r.known[0][0].claim;
+        r.known[3].push(Known { claim: root, times_told: 0 });
+        tell(&mut r, &agents, 3, 1);
+        assert_eq!(r.earned[3], SIGHTING_CONTRADICT_PENALTY);
+
+        // A matching hop doesn't use up the charge; two contradicting mutations still cost once.
+        r.earned[0] = 0.0;
+        let hop = |proposition| PendingHop { parent: root, teller: 0, hearer: 4, confidence: 0.5, proposition };
+        r.apply_hop(0, hop(Proposition::Hoarder(5)));
+        assert_eq!(r.earned[0], 0.0);
+        r.apply_hop(0, hop(Proposition::Hoarder(9)));
+        assert_eq!(r.earned[0], SIGHTING_CONTRADICT_PENALTY);
+        r.apply_hop(0, hop(Proposition::Hoarder(8)));
+        assert_eq!(r.earned[0], SIGHTING_CONTRADICT_PENALTY);
     }
 
     #[test]
