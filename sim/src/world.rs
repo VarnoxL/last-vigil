@@ -122,6 +122,15 @@ impl World {
         self.buildings.iter().find(|b| b.kind == kind).expect("town has one of each").door
     }
 
+    /// A random floor tile in the building whose door is `door`.
+    pub fn random_floor(&self, door: Pos, rng: &mut Rng) -> Pos {
+        let room = self.room_of(door);
+        let mut floors = (0..W * H).filter(|&i| self.tiles[i] == Tile::Floor && self.room[i] == room);
+        let count = floors.clone().count();
+        assert!(count > 0, "every building has a floor");
+        Pos::from_idx(floors.nth(rng.below(count)).unwrap())
+    }
+
     /// A random outdoor tile.
     pub fn random_open(&self, rng: &mut Rng) -> Pos {
         loop {
