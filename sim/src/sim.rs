@@ -40,8 +40,15 @@ impl Preset {
         self.shape().1 * 60 * TICKS_PER_SEC
     }
 
+    /// Ticks between hearing checks. `CHECKS_PER_DAY` must be non-zero and divide `ticks_per_day()`:
+    /// otherwise the interval truncates, or is 0 and `is_multiple_of(0)` silently disables checks.
     pub fn check_every(self) -> u64 {
-        self.ticks_per_day() / CHECKS_PER_DAY
+        let day = self.ticks_per_day();
+        assert!(
+            CHECKS_PER_DAY > 0 && day.is_multiple_of(CHECKS_PER_DAY),
+            "CHECKS_PER_DAY ({CHECKS_PER_DAY}) must divide ticks_per_day ({day})"
+        );
+        day / CHECKS_PER_DAY
     }
 
     pub fn total_ticks(self) -> u64 {
@@ -540,6 +547,32 @@ mod tests {
             assert_eq!(preset.check_every() * CHECKS_PER_DAY, preset.ticks_per_day());
         }
         assert_eq!(Preset::Quick.check_every(), 10);
+        assert_eq!(Preset::Standard.check_every(), 20);
+        assert_eq!(Preset::Long.check_every(), 50);
+    }
+
+    #[test]
+    fn tick_runs_hearing_checks_at_the_preset_interval() {
+        // Two agents socializing on the tavern door: a loyal prophet always speaks, a faithful hearer accepts.
+        let preset = Preset::Standard;
+        let mut sim = Sim::new(42, preset, 2);
+        sim.truth.hoarder = None;
+        let door = sim.world.door_of(BuildingKind::Tavern);
+        for a in &mut sim.agents {
+            a.pos = door;
+            a.doing = Doing::Busy(Action::Socialize, 1000);
+            a.beliefs = Beliefs { faith: 1.0, fear: 1.0, loyalty: 1.0 };
+            a.needs.loneliness = 1.0;
+        }
+        sim.agents[0].station = Station::Prophet;
+        sim.plant(0, Proposition::DoomIsReal(true), 1.0);
+        let hops = |sim: &Sim| sim.rumors.claims.iter().filter(|c| c.origin == crate::rumor::Origin::Hop).count();
+        for _ in 1..preset.check_every() {
+            sim.tick();
+        }
+        assert_eq!(hops(&sim), 0, "no check before tick {}", preset.check_every());
+        sim.tick();
+        assert_eq!(hops(&sim), 1, "one check at tick {}", preset.check_every());
     }
 
     #[test]

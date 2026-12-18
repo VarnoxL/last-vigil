@@ -73,7 +73,7 @@ earned    ∈ [−0.2, +0.3], drifts toward 0 at 10% per in-game day
 
 ## Hearing check (240 per in-game day)
 
-The interval is `ticks_per_day / CHECKS_PER_DAY`, or 10 ticks on Quick, 20 on Standard and 50 on Long, so spread runs at the same rate per day on every preset.
+The interval is `ticks_per_day / CHECKS_PER_DAY`, or 10 ticks on Quick, 20 on Standard and 50 on Long, so hearing checks run at the same rate per day on every preset.
 
 Two phases. First, collect `Vec<PendingHop>` reading only the state at the start of the check. Then apply them all in order. A claim moves at most one hop per check.
 
