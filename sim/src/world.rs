@@ -122,6 +122,17 @@ impl World {
         self.buildings.iter().find(|b| b.kind == kind).expect("town has one of each").door
     }
 
+    /// A random floor tile in the building whose door is `door`.
+    pub fn random_floor(&self, door: Pos, rng: &mut Rng) -> Pos {
+        debug_assert_eq!(self.tile(door), Tile::Door, "{door:?} is not a door");
+        let room = self.room_of(door).expect("door is inside a building");
+        let mut floors =
+            (0..W * H).filter(|&i| self.tiles[i] == Tile::Floor && self.room[i] == Some(room));
+        let count = floors.clone().count();
+        assert!(count > 0, "every building has a floor");
+        Pos::from_idx(floors.nth(rng.below(count)).unwrap())
+    }
+
     /// A random outdoor tile.
     pub fn random_open(&self, rng: &mut Rng) -> Pos {
         loop {
@@ -175,6 +186,28 @@ mod tests {
         let from = world.buildings[0].door;
         for b in &world.buildings {
             assert!(world.path(from, b.door).is_some(), "{:?} door unreachable", b.kind);
+        }
+    }
+
+    #[test]
+    fn random_floor_covers_the_doors_building() {
+        let world = World::town();
+        let mut seen = vec![std::collections::BTreeSet::new(); world.buildings.len()];
+        for seed in 0..500 {
+            let mut rng = Rng::new(seed);
+            for (i, b) in world.buildings.iter().enumerate() {
+                let floor = world.random_floor(b.door, &mut rng);
+                assert_eq!(world.tile(floor), Tile::Floor);
+                assert_eq!(world.room_of(floor), world.room_of(b.door));
+                seen[i].insert((floor.x, floor.y));
+            }
+        }
+        for (i, b) in world.buildings.iter().enumerate() {
+            let room = world.room_of(b.door);
+            let floors = (0..W * H)
+                .filter(|&j| world.tiles[j] == Tile::Floor && world.room[j] == room)
+                .count();
+            assert_eq!(seen[i].len(), floors, "{:?} floor not fully covered", b.kind);
         }
     }
 }

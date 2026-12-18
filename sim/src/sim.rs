@@ -330,10 +330,10 @@ impl Sim {
 
 fn goal(world: &World, a: &Agent, action: Action, rng: &mut Rng) -> Pos {
     match action {
-        Action::Eat => world.door_of(BuildingKind::Market),
-        Action::Sleep => world.buildings[a.home].door,
-        Action::Socialize => world.door_of(BuildingKind::Tavern),
-        Action::Pray => world.door_of(BuildingKind::Chapel),
+        Action::Eat => world.random_floor(world.door_of(BuildingKind::Market), rng),
+        Action::Sleep => world.random_floor(world.buildings[a.home].door, rng),
+        Action::Socialize => world.random_floor(world.door_of(BuildingKind::Tavern), rng),
+        Action::Pray => world.random_floor(world.door_of(BuildingKind::Chapel), rng),
         Action::Wander => world.random_open(rng),
         Action::Hoard => world.door_of(BuildingKind::Market),
         Action::CarryHome => world.buildings[a.home].door,
@@ -384,6 +384,30 @@ fn assign_stations(seed: u64, agents: &mut [Agent]) {
 mod tests {
     use super::*;
     use crate::agent::{Beliefs, Needs};
+    use crate::world::Tile;
+
+    #[test]
+    fn building_goals_use_the_right_floor_or_door() {
+        let sim = Sim::new(42, Preset::Quick, 10);
+        let world = &sim.world;
+        let market = world.door_of(BuildingKind::Market);
+        let mut rng = Rng::new(42);
+        for agent in &sim.agents {
+            let home = world.buildings[agent.home].door;
+            for (action, door) in [
+                (Action::Eat, market),
+                (Action::Sleep, home),
+                (Action::Socialize, world.door_of(BuildingKind::Tavern)),
+                (Action::Pray, world.door_of(BuildingKind::Chapel)),
+            ] {
+                let pos = goal(world, agent, action, &mut rng);
+                assert_eq!(world.tile(pos), Tile::Floor);
+                assert_eq!(world.room_of(pos), world.room_of(door));
+            }
+            assert_eq!(goal(world, agent, Action::Hoard, &mut rng), market);
+            assert_eq!(goal(world, agent, Action::CarryHome, &mut rng), home);
+        }
+    }
 
     #[test]
     fn station_bonus_changes_action_choice() {
