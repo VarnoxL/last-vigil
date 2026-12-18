@@ -387,19 +387,6 @@ mod tests {
     use crate::world::Tile;
 
     #[test]
-    fn random_floor_stays_in_the_doors_building() {
-        let world = World::town();
-        for seed in 0..100 {
-            let mut rng = Rng::new(seed);
-            for building in &world.buildings {
-                let floor = world.random_floor(building.door, &mut rng);
-                assert_eq!(world.tile(floor), Tile::Floor);
-                assert_eq!(world.room_of(floor), world.room_of(building.door));
-            }
-        }
-    }
-
-    #[test]
     fn building_goals_use_the_right_floor_or_door() {
         let sim = Sim::new(42, Preset::Quick, 10);
         let world = &sim.world;

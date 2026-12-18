@@ -964,10 +964,9 @@ mod tests {
 
     #[test]
     fn every_door_sees_its_doorstep() {
-        // Hoard and CarryHome still stop on doors, and agents pass through them.
-        // A doorway must reach every outdoor
-        // tile in front of it within hearing range. Bresenham one way clipped the wall beside the door
-        // at offsets like (-2, ±1) and (3, ±1).
+        // Hoard and CarryHome still stop on doors, and agents pass through them. A doorway must
+        // reach every outdoor tile in front of it within hearing range. Bresenham one way clipped
+        // the wall beside the door at offsets like (-2, ±1) and (3, ±1).
         let world = World::town();
         for b in &world.buildings {
             let d = b.door;
