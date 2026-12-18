@@ -8,8 +8,8 @@ use crate::world::{Pos, Tile, World};
 use serde::Serialize;
 
 // Starting values from the design doc; all of them are meant to be tuned.
-/// Ticks between hearing checks.
-pub const CHECK_EVERY: u64 = 10;
+/// Hearing checks per in-game day. `Preset::check_every` gives the interval in ticks.
+pub const CHECKS_PER_DAY: u64 = 240;
 pub const HEAR_RANGE: u16 = 3;
 pub const SIGHT_RANGE: u16 = 6;
 /// Confidence kept per hop, before trust and lean.
@@ -177,7 +177,7 @@ impl RumorEngine {
         (agent.station.base() + derived + self.earned[id]).clamp(0.0, 1.0)
     }
 
-    /// Run every `CHECK_EVERY` ticks. Collect first from start-of-check state, then apply in order,
+    /// Run every `Preset::check_every` ticks. Collect first from start-of-check state, then apply in order,
     /// so a claim moves at most one hop per check.
     pub fn hearing_check(&mut self, tick: u64, world: &World, agents: &[Agent]) {
         let hops = self.collect_hops(world, agents);
