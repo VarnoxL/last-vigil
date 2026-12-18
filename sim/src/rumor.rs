@@ -6,6 +6,7 @@ use crate::agent::{Action, Agent, Doing, Station};
 use crate::rng::Rng;
 use crate::world::{Pos, Tile, World};
 use serde::Serialize;
+use std::collections::BTreeSet;
 
 // Starting values from the design doc; all of them are meant to be tuned.
 /// Hearing checks per in-game day. `Preset::check_every` gives the interval in ticks.
@@ -106,7 +107,7 @@ pub struct PendingHop {
     pub proposition: Proposition,
 }
 
-/// All `Vec`, indexed by id, never `HashMap` (ADR 0003): `Debug` is the determinism fingerprint.
+/// All `Vec` indexed by id, plus one `BTreeSet`; never `HashMap` or `HashSet` (ADR 0003): `Debug` is the determinism fingerprint.
 #[derive(Debug)]
 pub struct RumorEngine {
     /// Arena; never shrinks.
@@ -115,6 +116,9 @@ pub struct RumorEngine {
     pub known: Vec<Vec<Known>>,
     /// Earned influence per agent, in `EARNED_MIN..=EARNED_MAX`.
     pub earned: Vec<f32>,
+    /// (teller, hearer, root) already charged the contradict penalty. Sorted for deterministic debug output.
+    /// At most teller × hearer × root entries and never pruned; fine at 50 agents.
+    contradicted: BTreeSet<(usize, usize, ClaimId)>,
     rng: Rng,
 }
 
@@ -124,6 +128,7 @@ impl RumorEngine {
             claims: Vec::new(),
             known: vec![Vec::new(); agent_count],
             earned: vec![0.0; agent_count],
+            contradicted: BTreeSet::new(),
             // Own stream, so rumor draws don't shift the sim's movement draws.
             rng: Rng::new(seed ^ 0x52_554D_4F52), // "RUMOR"
         }
@@ -226,8 +231,9 @@ impl RumorEngine {
         hops
     }
 
-    /// Phase 2: every hop that was spoken bumps the teller's `times_told` and pays the sighting
-    /// penalty, accepted or not. Then drop it below `MIN_CONFIDENCE` or on a same-root repeat;
+    /// Phase 2: every hop that was spoken bumps the teller's `times_told`. Charge the sighting
+    /// penalty once per (teller, hearer, root), accepted or not. Then drop the hop
+    /// below `MIN_CONFIDENCE` or on a same-root repeat;
     /// otherwise credit corroboration, push the node and add it to the hearer's `known`.
     fn apply_hop(&mut self, tick: u64, hop: PendingHop) {
         let root = self.claims[hop.parent].root;
@@ -235,7 +241,9 @@ impl RumorEngine {
         told.expect("teller holds the claim they told").times_told += 1;
         // The claim reached a hearer whose sighting says otherwise. Charged here, before the
         // drops, since the ×0.3 lean usually pushes these hops below MIN_CONFIDENCE.
-        if self.contradicts_sighting(hop.hearer, hop.proposition) {
+        if self.contradicts_sighting(hop.hearer, hop.proposition)
+            && self.contradicted.insert((hop.teller, hop.hearer, root))
+        {
             let t = hop.teller;
             self.earned[t] = (self.earned[t] + SIGHTING_CONTRADICT_PENALTY).max(EARNED_MIN);
         }
@@ -680,6 +688,49 @@ mod tests {
         assert_eq!(r.claims.len(), 4, "0.3 × 0.68 × 0.3 < 0.1: dropped");
         assert!((r.earned[0] - 2.0 * SIGHTING_CONTRADICT_PENALTY).abs() < 1e-6);
         assert_eq!(r.known[0].last().unwrap().times_told, 1, "dropped but still told");
+    }
+
+    #[test]
+    fn contradict_penalty_once_per_teller_hearer_and_root() {
+        let (mut r, agents) = town(10);
+        for hearer in [1, 2, 4] {
+            let claim = r.claims.len();
+            r.claims.push(Claim {
+                origin: Origin::Sighting,
+                parent: None,
+                root: claim,
+                teller: None,
+                hearer,
+                tick: 0,
+                confidence: SIGHTING_CONFIDENCE,
+                proposition: Proposition::Hoarder(5),
+            });
+            r.known[hearer].push(Known { claim, times_told: 0 });
+        }
+        // Even a hop dropped below MIN_CONFIDENCE costs once per hearer.
+        r.plant(0, 0, Proposition::Hoarder(9), 0.3);
+        tell(&mut r, &agents, 0, 1);
+        assert_eq!(r.earned[0], SIGHTING_CONTRADICT_PENALTY);
+        tell(&mut r, &agents, 0, 1);
+        assert_eq!(r.earned[0], SIGHTING_CONTRADICT_PENALTY);
+        tell(&mut r, &agents, 0, 2);
+        assert_eq!(r.earned[0], 2.0 * SIGHTING_CONTRADICT_PENALTY);
+
+        // A different teller of the same root to the same hearer is charged too.
+        let root = r.known[0][0].claim;
+        r.known[3].push(Known { claim: root, times_told: 0 });
+        tell(&mut r, &agents, 3, 1);
+        assert_eq!(r.earned[3], SIGHTING_CONTRADICT_PENALTY);
+
+        // A matching hop doesn't use up the charge; two contradicting mutations still cost once.
+        r.earned[0] = 0.0;
+        let hop = |proposition| PendingHop { parent: root, teller: 0, hearer: 4, confidence: 0.5, proposition };
+        r.apply_hop(0, hop(Proposition::Hoarder(5)));
+        assert_eq!(r.earned[0], 0.0);
+        r.apply_hop(0, hop(Proposition::Hoarder(9)));
+        assert_eq!(r.earned[0], SIGHTING_CONTRADICT_PENALTY);
+        r.apply_hop(0, hop(Proposition::Hoarder(8)));
+        assert_eq!(r.earned[0], SIGHTING_CONTRADICT_PENALTY);
     }
 
     #[test]

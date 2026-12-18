@@ -28,13 +28,14 @@ pub struct RumorEngine {
     pub claims: Vec<Claim>,     // arena, never shrinks
     pub known: Vec<Vec<Known>>, // known[agent_id]
     pub earned: Vec<f32>,       // earned influence per agent
+    contradicted: BTreeSet<(usize, usize, ClaimId)>, // (teller, hearer, root) charged the contradict penalty
     rng: Rng,                   // forked from the seed: Rng::new(seed ^ CONST)
 }
 ```
 
 - `Agent` gains only `station: Station`. `Sim` gains `rumors: RumorEngine`.
 - `Proposition::bark()` returns a canned line for printing and the dump. Claims store no text until Phase 4.
-- Everything is `Vec`, indexed by id, and never a `HashMap` (ADR 0003).
+- Everything is a `Vec` indexed by id, plus the `contradicted` `BTreeSet`; never a `HashMap` or `HashSet` (ADR 0003).
 
 ## Stations and influence
 
@@ -67,7 +68,8 @@ earned    ∈ [−0.2, +0.3], drifts toward 0 at 10% per in-game day
                    (paid in record_sightings: claim first, sighting second)
             −0.10  your claim reaches a hearer whose sighting contradicts it
                    (charged in apply_hop: sighting first, claim second; charged even if the
-                   hop is rejected, and again each time you tell them. A sighting that
+                   hop is rejected, but once per (teller, hearer, root): telling the same
+                   hearer the same root again costs nothing more. A sighting that
                    contradicts a claim heard earlier costs nothing, so nothing is charged twice)
 ```
 
@@ -162,7 +164,7 @@ Measured on `main` at `1f4a8ba` (after belief feedback, before stations). The fu
 - **Spread is 5–10× too fast.** With `doom:true` planted on seeds 1–10, half the town has it at 0.10–0.43 days on Quick and the whole town at 0.37–0.96 days. Every planted run ends with all 50 agents holding the claim.
 - **Spread speed depends on the preset.** `CHECK_EVERY` is in ticks, but needs and fear are scaled per day, so Long gets 5× as many hearing checks per day as Quick: half the town at about 0.04 days on Long vs about 0.2 on Quick. Decide whether checks should be per day before tuning the spread. Fixed in ticket 08: checks are now per day.
 - **Feedback is too weak.** Mean faith moves 0.02 or less over a whole Long run. Fear drift (8/day) erases `Hoarder` fear feedback within hours: end fear on Quick is the same with or without a hoarder. With no plant, faith and loyalty never change.
-- **`earned` gets pinned at −0.2.** The contradict penalty is charged on every telling, including rejected same-root hops, and mutation keeps producing wrong-name `Hoarder` claims. End means on Long are about −0.16 to −0.20; on Standard, −0.08 to −0.17. Decide whether to charge once per (teller, hearer, root).
+- **`earned` gets pinned at −0.2.** The contradict penalty is charged on every telling, including rejected same-root hops, and mutation keeps producing wrong-name `Hoarder` claims. End means on Long are about −0.16 to −0.20; on Standard, −0.08 to −0.17. Decide whether to charge once per (teller, hearer, root). Ticket 10 now charges once per (teller, hearer, root), but that barely helped: after 08 and 10, Long ends at −0.15 to −0.11. Breadth drives the pin (each distinct contradicting hearer costs 0.10, and the match bonus is rare), so balance it in the tuning pass.
 - **Agents never go inside.** Every goal is a door tile (0 agent-ticks on floors on seed 42 Standard), so the same-room and wall rules almost never apply.
 - **Hoard gate:** 0–12 passes and 0–4 hoards per Quick run; about 15 passes and 4–6 hoards on Standard; 29–36 passes and 9–13 hoards on Long.
 - **Wander** is almost never chosen (4 of 1,166 actions started on Quick seed 0); Eat is about 44%.
