@@ -3,7 +3,7 @@
 use std::mem::discriminant;
 
 use crate::agent::Doing;
-use crate::rumor::{Origin, Proposition, CHECK_EVERY, EARNED_MAX, EARNED_MIN, MIN_CONFIDENCE};
+use crate::rumor::{Origin, Proposition, EARNED_MAX, EARNED_MIN, MIN_CONFIDENCE};
 use crate::sim::{Preset, Sim};
 
 const N: usize = 50;
@@ -111,7 +111,7 @@ fn invariants_hold_through_whole_quick_runs() {
                 sim.tick();
                 assert_eq!(sim.tick, tick + 1, "the clock skipped");
                 assert!(sim.rumors.claims.len() >= claims, "the arena shrank");
-                if sim.tick.is_multiple_of(CHECK_EVERY) {
+                if sim.tick.is_multiple_of(Preset::Quick.check_every()) {
                     check(&sim);
                 }
             }
