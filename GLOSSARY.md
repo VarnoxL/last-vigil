@@ -31,7 +31,7 @@ _Avoid_: recording, rerun
 ## Information
 
 **Claim**:
-A structured statement about the town (what it says, who told it, who heard it, when, how confident the teller was) and whether it matches the hidden truth. Each hop produces a new claim that remembers the claim it came from, so one claim can be told to many people and branch.
+A structured statement about the town (what it says, who told it, who heard it, when, how confident the teller was) and whether it matches the hidden truth. Each accepted hop produces a new claim that remembers the claim it came from, so one claim can be told to many people and branch.
 _Avoid_: rumor (for the data), fact, message
 
 **Rumor**:
@@ -39,7 +39,7 @@ A claim as a person in town would say it: the reworded text. One rumor belongs t
 _Avoid_: gossip, story
 
 **Hop**:
-One retelling of a claim from one agent to another. Each hop creates a new claim.
+One retelling of a claim from one agent to another. Each accepted hop creates a new claim. A same-root repeat of the same kind adds no claim. At confidence ≥ 0.1, it applies feedback at 0.25 × the incoming confidence unless it is a `Hoarder` claim. Hoarder repeats never reinforce fear.
 _Avoid_: step, jump, generation
 
 **Hearing range**:

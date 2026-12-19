@@ -114,14 +114,14 @@ Decided when building it (`.scratch/hoard/spec.md`):
 
 Drift: `earned *= 0.9`, once at the end of each in-game day (`tick % ticks_per_day == 0`). It was `0.9^(ticks / ticks_per_day)` every check until the audit: `powf` isn't bit-identical across platforms, which breaks replay (ADR 0003), so it's now a daily step with plain multiplication. It never crosses 0, so it needs no clamp. On Quick (3 days) a +0.3 is still about +0.22 at the end.
 
-## Belief feedback (build last)
+## Belief feedback
 
 On accepting a claim with confidence `c`:
 
 ```
-DoomIsReal(true)        faith   += 0.1  × c × (1 − faith)
-ProphetIsFraud(true)    loyalty −= 0.1  × c × loyalty;  faith −= 0.05 × c × faith
-DateMiscalculated(true) faith   −= 0.05 × c × faith
+DoomIsReal(true)        faith   += 0.5  × c × (1 − faith)
+ProphetIsFraud(true)    loyalty −= 0.5  × c × loyalty;  faith −= 0.25 × c × faith
+DateMiscalculated(true) faith   −= 0.25 × c × faith
 Hoarder(_)              fear    += 0.05 × c × (1 − fear)
 ```
 
@@ -129,10 +129,11 @@ Decided 2026-11-28:
 
 - **`false` mirrors at half strength:** the same belief moves the other way at half the rate. Fear spreads faster than calm.
   ```
-  DoomIsReal(false)        faith   −= 0.05  × c × faith
-  ProphetIsFraud(false)    loyalty += 0.05  × c × (1 − loyalty);  faith += 0.025 × c × (1 − faith)
-  DateMiscalculated(false) faith   += 0.025 × c × (1 − faith)
+  DoomIsReal(false)        faith   −= 0.25  × c × faith
+  ProphetIsFraud(false)    loyalty += 0.25  × c × (1 − loyalty);  faith += 0.125 × c × (1 − faith)
+  DateMiscalculated(false) faith   += 0.125 × c × (1 − faith)
   ```
+- A same-root repeat of the same kind adds no claim. At confidence ≥ 0.1, it applies feedback at 0.25 × the incoming confidence unless it is a `Hoarder` claim. Hoarder repeats never reinforce fear. `Sim::feed_back` applies repeats in hop order after all new claims.
 - **Every accepted claim counts, whatever its origin:** accepted hops, sightings (at 0.95) and plants. Every new node in the arena is an accepted claim, so `Sim::feed_back` runs over the nodes pushed since a given id: after the rumor phases each tick, and in `Sim::plant`. It lives in `Sim`, not the engine, because the engine only borrows `agents` immutably; no rumor phase reads beliefs after its collect step, so applying afterwards gives the same result.
 
 ## Bark lines
@@ -150,6 +151,8 @@ A draft for the user to edit. `Proposition::bark` returns one of these. Phase 4 
 | `Hoarder(id)` | "Agent {id} is hoarding food while the rest of us go hungry." |
 
 ## Tuning (after stations)
+
+The 2026-12-19 sweep picked ×5 rates for yes/no claims and a 0.25 repeat share, giving about +0.09 mean faith per whole-town doom rumor on Quick and Long.
 
 Tune `CHECKS_PER_DAY`, the base of `p_speak`, `BROADCAST_INFLUENCE`, the hoard gate, the station bonus and the drift rate together. The 2026-12-19 sweep picked 24 checks per day, which gives about 1.6–1.8 days to reach half the town, while below 24 some seeds stall before the rumor reaches 10 agents.
 

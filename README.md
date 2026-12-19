@@ -576,12 +576,12 @@ flowchart TD
         AP0 --> AP{"confidence below MIN_CONFIDENCE 0.1?"}:::built
         AP -- "yes" --> DROP1["drop"]:::rej
         AP -- "no" --> SR{"hop or its root is Hoarder(hearer), or hearer already holds<br/>the same kind from the same root?<br/>(Hoarder ignores who is named)"}:::built
-        SR -- "yes" --> DROP2["drop: A→B→A adds nothing"]:::rej
+        SR -- "yes" --> DROP2["no new claim<br/>non-Hoarder repeats reinforce at 0.25 × c"]:::rej
         SR -- "no" --> PUSH["claims.push(Claim origin Hop, parent, root kept)<br/>known[hearer].push"]:::built
         PUSH --> COR{"same proposition already held<br/>from a different root?"}:::built
         COR -- "yes" --> CB["corroboration: +0.05 earned to whoever<br/>told the hearer first (nobody if it was a plant or sighting,<br/>or if the first teller is telling again)"]:::built
         COR -- "no" --> FB
-        CB --> FB["belief_feedback, built last"]:::stub
+        CB --> FB["belief_feedback"]:::built
     end
 ```
 
@@ -599,10 +599,12 @@ Because collection reads only the state from the start of the check, a claim mov
 
 | Proposition | Effect |
 |---|---|
-| `DoomIsReal(true)` | `faith += 0.1·c·(1 − faith)` |
-| `ProphetIsFraud(true)` | `loyalty −= 0.1·c·loyalty`; `faith −= 0.05·c·faith` |
-| `DateMiscalculated(true)` | `faith −= 0.05·c·faith` |
+| `DoomIsReal(true)` | `faith += 0.5·c·(1 − faith)` |
+| `ProphetIsFraud(true)` | `loyalty −= 0.5·c·loyalty`; `faith −= 0.25·c·faith` |
+| `DateMiscalculated(true)` | `faith −= 0.25·c·faith` |
 | `Hoarder(_)` | `fear += 0.05·c·(1 − fear)` |
+
+For `false`, reverse the direction at half the rate. A same-root repeat of the same kind adds no claim. At confidence ≥ 0.1, it applies feedback at 0.25 × the incoming confidence unless it is a `Hoarder` claim. Hoarder repeats never reinforce fear.
 
 **Stations** (assigned from the seed in `Sim::new`, on their own rng stream): 1 Prophet 0.8 · 1 Priest 0.6 · 1 Tavern keeper 0.5 · 2 Elders 0.5 · 42 Townsfolk 0.3 · 3 Beggars 0.1. They set influence only; they don't change behavior yet.
 
