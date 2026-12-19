@@ -575,7 +575,9 @@ flowchart TD
         AP0["−0.10 earned to teller if the hearer's sighting contradicts it<br/>once per (teller, hearer, root), accepted or not"]:::built
         AP0 --> AP{"confidence below MIN_CONFIDENCE 0.1?"}:::built
         AP -- "yes" --> DROP1["drop"]:::rej
-        AP -- "no" --> SR{"hop or its root is Hoarder(hearer), or hearer already holds<br/>the same kind from the same root?<br/>(Hoarder ignores who is named)"}:::built
+        AP -- "no" --> ACC{"hop or its root is Hoarder(hearer)?"}:::built
+        ACC -- "yes" --> DROP3["drop: the accused knows better"]:::rej
+        ACC -- "no" --> SR{"hearer already holds the same kind<br/>from the same root?<br/>(Hoarder ignores who is named)"}:::built
         SR -- "yes" --> DROP2["no new claim<br/>non-Hoarder repeats reinforce at 0.25 × c"]:::rej
         SR -- "no" --> PUSH["claims.push(Claim origin Hop, parent, root kept)<br/>known[hearer].push"]:::built
         PUSH --> COR{"same proposition already held<br/>from a different root?"}:::built

@@ -239,8 +239,8 @@ impl RumorEngine {
 
     /// Phase 2: apply each hearer's hop. Charge the sighting
     /// penalty once per (teller, hearer, root), accepted or not. Then drop the hop
-    /// below `MIN_CONFIDENCE` or on a same-root repeat;
-    /// otherwise credit corroboration, push the node and add it to the hearer's `known`.
+    /// below `MIN_CONFIDENCE` or when it accuses the hearer. A same-root repeat adds no claim,
+    /// but a non-`Hoarder` one queues reduced feedback in `repeats`; otherwise credit corroboration, push the node and add it to the hearer's `known`.
     fn apply_hop(&mut self, tick: u64, hop: PendingHop) {
         let root = self.claims[hop.parent].root;
         // The claim reached a hearer whose sighting says otherwise. Charged here, before the

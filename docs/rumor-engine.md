@@ -26,6 +26,7 @@ pub struct Known { pub claim: ClaimId, pub times_told: u32 }
 
 pub struct RumorEngine {
     pub claims: Vec<Claim>,     // arena, never shrinks
+    pub repeats: Vec<(usize, Proposition, f32)>, // (hearer, proposition, scaled confidence), drained by Sim::feed_back each tick
     pub known: Vec<Vec<Known>>, // known[agent_id]
     pub earned: Vec<f32>,       // earned influence per agent
     contradicted: BTreeSet<(usize, usize, ClaimId)>, // (teller, hearer, root) charged the contradict penalty
@@ -35,7 +36,7 @@ pub struct RumorEngine {
 
 - `Agent` gains only `station: Station`. `Sim` gains `rumors: RumorEngine`.
 - `Proposition::bark()` returns a canned line for printing and the dump. Claims store no text until Phase 4.
-- Everything is a `Vec` indexed by id, plus the `contradicted` `BTreeSet`; never a `HashMap` or `HashSet` (ADR 0003).
+- Everything is a `Vec` indexed by id, plus the `contradicted` `BTreeSet` and the `repeats` queue (in hop order); never a `HashMap` or `HashSet` (ADR 0003).
 
 ## Stations and influence
 
@@ -88,7 +89,7 @@ Two phases. First, collect `Vec<PendingHop>` from the state at the start of the 
   - `trust = 0.5 + teller influence`
   - `lean`: `DoomIsReal(true)` → `0.5 + faith`; `ProphetIsFraud(true)` → `1.5 − faith`; otherwise `1.0`
   - Multiply `lean` by 0.3 if the hearer holds a sighting of the same kind with a different detail and none matching it.
-- **Reject the hop** if the result is below 0.1, if either the hop or its root claim is `Hoarder(hearer)`, or if the hearer already holds a claim of the same kind with the same root. The accused never accepts a mutation that shifts the blame to someone else. For `Hoarder` "same kind" ignores who is named, so a hearer keeps only the first version of a mutated rumor. A rejected or dropped hop still counts as told: the telling was counted when it was spoken.
+- **Reject the hop** if the result is below 0.1, if either the hop or its root claim is `Hoarder(hearer)`, or if the hearer already holds a claim of the same kind with the same root. The accused never accepts a mutation that shifts the blame to someone else. For `Hoarder` "same kind" ignores who is named, so a hearer keeps only the first version of a mutated rumor. A same-root hold that is not `Hoarder` and passed the first two checks is a **repeat**: no new claim, but it queues `belief_feedback` at `REPEAT_FEEDBACK` (0.25) × confidence. A rejected or dropped hop still counts as told: the telling was counted when it was spoken.
 - **Keep duplicates** that come from a different root; corroboration fires on them.
 - **Mutation:** `p = 0.05 + 0.15 × teller fear`. It swaps only `Hoarder(id)`: to a random agent in the teller's sight range, otherwise any agent. Yes/no claims never flip. The mutated node keeps `parent` and `root`.
 - **Draw order** (rumor rng, tellers in id order): an empty `known` draws nothing; then the speak roll; then the listener pick when not broadcasting; then `pick_claim`; then `mutate` (only `Hoarder` draws). A teller with nobody in range stops after the speak roll, and nothing counts as told. Right after `pick_claim`, `collect_hops` bumps the teller's `times_told` once per utterance, however many hear it. One mutation roll per telling, so a broadcast's hearers all get the same version. Changing this order changes every seeded run.
