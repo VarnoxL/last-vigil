@@ -191,8 +191,8 @@ impl RumorEngine {
         }
     }
 
-    /// Phase 1: every agent rolls `p_speak`, picks a claim, picks an audience, and computes
-    /// the hearer's confidence and any mutation. Reads state only (plus the rng).
+    /// Phase 1: choose an audience and claim, then compute each hearer's hop.
+    /// Count the utterance once, even if every hearer rejects it.
     ///
     /// Draw order per teller (id order): empty `known` or asleep draws nothing; then the speak roll; then
     /// one draw for a single hearer (none when broadcasting); then `pick_claim`; then `mutate`.
@@ -220,6 +220,8 @@ impl RumorEngine {
                 audience = vec![audience[self.rng.below(audience.len())]];
             }
             let parent = self.pick_claim(t, inf).expect("known is non-empty");
+            let told = self.known[t].iter_mut().find(|k| k.claim == parent);
+            told.expect("teller holds the claim they told").times_told += 1;
             let heard = self.claims[parent].proposition;
             // One roll per tell: everyone at a broadcast hears the same version.
             let proposition = self.mutate(heard, t, world, agents);
@@ -231,14 +233,12 @@ impl RumorEngine {
         hops
     }
 
-    /// Phase 2: every hop that was spoken bumps the teller's `times_told`. Charge the sighting
+    /// Phase 2: apply each hearer's hop. Charge the sighting
     /// penalty once per (teller, hearer, root), accepted or not. Then drop the hop
     /// below `MIN_CONFIDENCE` or on a same-root repeat;
     /// otherwise credit corroboration, push the node and add it to the hearer's `known`.
     fn apply_hop(&mut self, tick: u64, hop: PendingHop) {
         let root = self.claims[hop.parent].root;
-        let told = self.known[hop.teller].iter_mut().find(|k| k.claim == hop.parent);
-        told.expect("teller holds the claim they told").times_told += 1;
         // The claim reached a hearer whose sighting says otherwise. Charged here, before the
         // drops, since the ×0.3 lean usually pushes these hops below MIN_CONFIDENCE.
         if self.contradicts_sighting(hop.hearer, hop.proposition)
@@ -645,7 +645,6 @@ mod tests {
             assert!((c.confidence - want).abs() < 1e-6, "hop {id}: got {}, want {want}", c.confidence);
             assert_eq!((c.origin, c.parent, c.root), (Origin::Hop, Some(id - 1), root));
             assert_eq!((c.teller, c.hearer), (Some(id - 1), id));
-            assert_eq!(r.known[id - 1].last().unwrap().times_told, 1);
         }
     }
 
@@ -688,7 +687,6 @@ mod tests {
         tell(&mut r, &agents, 0, 1);
         assert_eq!(r.claims.len(), 4, "0.3 × 0.68 × 0.3 < 0.1: dropped");
         assert!((r.earned[0] - 2.0 * SIGHTING_CONTRADICT_PENALTY).abs() < 1e-6);
-        assert_eq!(r.known[0].last().unwrap().times_told, 1, "dropped but still told");
     }
 
     #[test]
@@ -751,10 +749,9 @@ mod tests {
         r.apply_hop(0, hop(other, 4, Proposition::Hoarder(3)));
         assert_eq!(r.known[4].len(), 2);
 
-        // The accused never takes the claim about themselves, but it still counts as told.
+        // The accused never takes the claim about themselves.
         r.apply_hop(0, hop(root, 1, Proposition::Hoarder(1)));
         assert!(r.known[1].is_empty());
-        assert_eq!(r.known[0][0].times_told, 3);
     }
 
     #[test]
@@ -769,7 +766,6 @@ mod tests {
             proposition: Proposition::Hoarder(2),
         });
         assert!(r.known[1].is_empty());
-        assert_eq!(r.known[0][0].times_told, 1);
     }
 
     #[test]
@@ -815,7 +811,6 @@ mod tests {
         tell(&mut r, &agents, 1, 0);
         assert_eq!(r.claims.len(), 2);
         assert_eq!(r.known[0].len(), 1);
-        assert_eq!(r.known[1][0].times_told, 1, "a rejected hop still counts as told");
     }
 
     #[test]
@@ -1027,10 +1022,21 @@ mod tests {
 
         let (mut r, agents) = setup(Station::Prophet);
         assert!((r.influence(&agents, 0) - 0.8).abs() < 1e-6);
-        let hops = r.collect_hops(&world, &agents);
-        let mut heard: Vec<_> = hops.iter().map(|h| h.hearer).collect();
-        heard.sort();
+        r.hearing_check(1, &world, &agents);
+        assert_eq!(r.known[0][0].times_told, 1);
+        let heard: Vec<_> = (1..5).filter(|&id| !r.known[id].is_empty()).collect();
         assert_eq!(heard, [1, 2, 3], "broadcast reaches everyone in range, not 4");
+
+        // All three hearers already know the root on the second telling.
+        r.hearing_check(2, &world, &agents);
+        assert_eq!(r.known[0][0].times_told, 2);
+        assert!(r.known[1..=3].iter().all(|known| known.len() == 1));
+
+        let (mut r, agents) = setup(Station::Prophet);
+        r.claims[0].confidence = 0.01;
+        r.hearing_check(1, &world, &agents);
+        assert_eq!(r.claims.len(), 1, "all hops dropped");
+        assert_eq!(r.known[0][0].times_told, 1);
 
         // Fear 0.5 makes it exactly the doc's 0.3. Speaking is no longer certain, so count checks that spoke.
         let (mut r, mut agents) = setup(Station::Townsfolk);
