@@ -247,8 +247,9 @@ impl RumorEngine {
             let t = hop.teller;
             self.earned[t] = (self.earned[t] + SIGHTING_CONTRADICT_PENALTY).max(EARNED_MIN);
         }
-        // The accused knows they aren't hoarding, so they never take `Hoarder(themselves)`.
-        let accuses_hearer = hop.proposition == Proposition::Hoarder(hop.hearer);
+        // The accused rejects the accusation even if a mutation has shifted the blame.
+        let accuses_hearer = hop.proposition == Proposition::Hoarder(hop.hearer)
+            || self.claims[root].proposition == Proposition::Hoarder(hop.hearer);
         if hop.confidence < MIN_CONFIDENCE || accuses_hearer || self.holds(hop.hearer, hop.proposition, root) {
             return;
         }
@@ -757,6 +758,21 @@ mod tests {
     }
 
     #[test]
+    fn accused_rejects_mutation_that_shifts_blame() {
+        let (mut r, _) = town(3);
+        let root = r.plant(0, 0, Proposition::Hoarder(1), 1.0);
+        r.apply_hop(0, PendingHop {
+            parent: root,
+            teller: 0,
+            hearer: 1,
+            confidence: 0.5,
+            proposition: Proposition::Hoarder(2),
+        });
+        assert!(r.known[1].is_empty());
+        assert_eq!(r.known[0][0].times_told, 1);
+    }
+
+    #[test]
     fn matching_sighting_cancels_contradiction() {
         let (mut r, _) = town(2);
         for seen in [5, 9] {
@@ -893,24 +909,25 @@ mod tests {
         assert!(swapped > 0, "fallback never swapped");
 
         // Ancestry: run real checks until a mutated hop lands; it keeps parent and root.
-        // Three agents, so there is someone besides the teller and the accused to swap to.
-        let (mut r, mut agents) = town(3);
-        for (a, x) in agents.iter_mut().zip([4, 5, 6]) {
+        // The hearer must be distinct from the teller and both accused agents.
+        let (mut r, mut agents) = town(4);
+        for (a, x) in agents.iter_mut().zip([4, 5, 6, 7]) {
             a.pos = row(x);
         }
         force_speech(&mut agents[0]);
-        let root = r.plant(0, 0, Proposition::Hoarder(1), 1.0);
+        // Each hearer keeps only the first version per root, so give each check a fresh root.
         for tick in 0..200 {
+            r.plant(tick, 0, Proposition::Hoarder(1), 1.0);
             r.hearing_check(tick, &world, &agents);
         }
         let hops: Vec<_> = r.claims.iter().filter(|c| c.origin == Origin::Hop).collect();
         assert!(hops.iter().any(|c| c.proposition != Proposition::Hoarder(1)), "no mutation in 200 checks");
         for c in hops {
-            assert_eq!(c.root, root);
+            assert_eq!(r.claims[c.root].proposition, Proposition::Hoarder(1));
             // The parent is exactly the claim the teller held: an earlier node, same root, in the teller's head.
             let parent = c.parent.expect("a hop has a parent");
             assert_eq!(r.claims[parent].hearer, c.teller.expect("a hop has a teller"));
-            assert_eq!(r.claims[parent].root, root);
+            assert_eq!(r.claims[parent].root, c.root);
             assert!(r.known[r.claims[parent].hearer].iter().any(|k| k.claim == parent));
         }
     }
