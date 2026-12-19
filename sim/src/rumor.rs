@@ -182,7 +182,7 @@ impl RumorEngine {
         (agent.station.base() + derived + self.earned[id]).clamp(0.0, 1.0)
     }
 
-    /// Run every `Preset::check_every` ticks. Collect first from start-of-check state, then apply in order,
+    /// Run every `Preset::check_every` ticks. Collect first from start-of-check state (the only write is the teller's own `times_told`), then apply in order,
     /// so a claim moves at most one hop per check.
     pub fn hearing_check(&mut self, tick: u64, world: &World, agents: &[Agent]) {
         let hops = self.collect_hops(world, agents);
