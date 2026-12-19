@@ -497,7 +497,7 @@ flowchart TD
     I2 & I3 & W4 & W5 & B1 & B2 --> NEXT{"more agents?"}:::built
     NEXT -- "yes" --> L
     NEXT -- "no" --> RUM
-    RUM["every Preset::check_every() ticks (24/day):<br/>rumors.hearing_check · drift_earned<br/>then every tick: record_sightings"]:::built --> BR
+    RUM["every Preset::check_every() ticks (24/day): rumors.hearing_check<br/>once a day: drift_earned<br/>then every tick: record_sightings"]:::built --> BR
     BR["at the tick boundary, apply brain replies in a fixed order<br/>and append each to the replay log"]:::planned --> TIER["tier scheduling, promotion and demotion"]:::planned --> OUT["broadcast a delta to the websocket clients"]:::planned
 ```
 
