@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 // Starting values from the design doc; all of them are meant to be tuned.
 /// Hearing checks per in-game day. `Preset::check_every` gives the interval in ticks.
-pub const CHECKS_PER_DAY: u64 = 240;
+pub const CHECKS_PER_DAY: u64 = 24;
 pub const HEAR_RANGE: u16 = 3;
 pub const SIGHT_RANGE: u16 = 6;
 /// Confidence kept per hop, before trust and lean.

@@ -460,12 +460,13 @@ mod tests {
     fn dump_has_one_node_per_claim_with_id_and_bark() {
         let mut sim = Sim::new(42, Preset::Quick, 50);
         sim.plant(0, Proposition::Hoarder(7), 1.0);
-        for _ in 0..600 {
+        // Long enough for hops at 24 checks a day, so the hop fields are dumped too.
+        for _ in 0..6000 {
             sim.tick();
         }
         let dump = serde_json::to_value(sim.dump(42)).unwrap();
         assert_eq!(dump["seed"], 42);
-        assert_eq!(dump["tick"], 600);
+        assert_eq!(dump["tick"], 6000);
         let claims = dump["claims"].as_array().unwrap();
         assert_eq!(claims.len(), sim.rumors.claims.len());
         assert_eq!(claims[0]["id"], 0);
@@ -473,6 +474,9 @@ mod tests {
         assert_eq!(claims[0]["proposition"]["Hoarder"], 7);
         assert_eq!(claims[0]["bark"], Proposition::Hoarder(7).bark());
         assert!(claims[0]["parent"].is_null());
+        let hop = claims.iter().find(|c| c["origin"] == "Hop").expect("a hop by tick 6000");
+        assert_eq!(hop["root"], 0);
+        assert!(hop["parent"].is_u64() && hop["teller"].is_u64());
     }
 
     fn stations(seed: u64, agent_count: usize) -> Vec<Station> {
@@ -570,9 +574,9 @@ mod tests {
         for preset in [Preset::Quick, Preset::Standard, Preset::Long] {
             assert_eq!(preset.check_every() * CHECKS_PER_DAY, preset.ticks_per_day());
         }
-        assert_eq!(Preset::Quick.check_every(), 10);
-        assert_eq!(Preset::Standard.check_every(), 20);
-        assert_eq!(Preset::Long.check_every(), 50);
+        assert_eq!(Preset::Quick.check_every(), 100);
+        assert_eq!(Preset::Standard.check_every(), 200);
+        assert_eq!(Preset::Long.check_every(), 500);
     }
 
     #[test]

@@ -111,7 +111,8 @@ fn invariants_hold_through_whole_quick_runs() {
                 sim.tick();
                 assert_eq!(sim.tick, tick + 1, "the clock skipped");
                 assert!(sim.rumors.claims.len() >= claims, "the arena shrank");
-                if sim.tick.is_multiple_of(Preset::Quick.check_every()) {
+                // Every 10 ticks, not every hearing check (now 100 apart), so short-lived breaks show up.
+                if sim.tick.is_multiple_of(10) {
                     check(&sim);
                 }
             }

@@ -497,7 +497,7 @@ flowchart TD
     I2 & I3 & W4 & W5 & B1 & B2 --> NEXT{"more agents?"}:::built
     NEXT -- "yes" --> L
     NEXT -- "no" --> RUM
-    RUM["every Preset::check_every() ticks (240/day):<br/>rumors.hearing_check · drift_earned<br/>then every tick: record_sightings"]:::built --> BR
+    RUM["every Preset::check_every() ticks (24/day): rumors.hearing_check<br/>once a day: drift_earned<br/>then every tick: record_sightings"]:::built --> BR
     BR["at the tick boundary, apply brain replies in a fixed order<br/>and append each to the replay log"]:::planned --> TIER["tier scheduling, promotion and demotion"]:::planned --> OUT["broadcast a delta to the websocket clients"]:::planned
 ```
 
@@ -550,7 +550,7 @@ flowchart TD
     classDef built fill:#1f3d2b,stroke:#4caf50,color:#e8f5e9
     classDef rej fill:#4a1a1a,stroke:#e57373,color:#ffebee
 
-    START(["hearing_check(tick, world, agents)<br/>every Preset::check_every() ticks (240/day)"]):::built --> P1
+    START(["hearing_check(tick, world, agents)<br/>every Preset::check_every() ticks (24/day)"]):::built --> P1
 
     subgraph COLLECT["Phase 1 · collect_hops · reads the state at the start of the check only"]
         P1["for each teller, in id order<br/>(skip with no rng draw if known is empty or asleep)"]:::built --> INF["influence = clamp(station.base + derived + earned, 0, 1)<br/>derived = 0.2 × (loyalty − 0.5) for the prophet and priest<br/>derived = 0.1 × (fear − 0.5) for everyone else<br/>computed fresh each time, never stored"]:::built

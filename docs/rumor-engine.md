@@ -73,9 +73,9 @@ earned    ∈ [−0.2, +0.3], drifts toward 0 at 10% per in-game day
                    contradicts a claim heard earlier costs nothing, so nothing is charged twice)
 ```
 
-## Hearing check (240 per in-game day)
+## Hearing check (24 per in-game day)
 
-The interval is `ticks_per_day / CHECKS_PER_DAY`, or 10 ticks on Quick, 20 on Standard and 50 on Long, so hearing checks run at the same rate per day on every preset.
+The interval is `ticks_per_day / CHECKS_PER_DAY`, or 100 ticks on Quick, 200 on Standard and 500 on Long, so hearing checks run at the same rate per day on every preset.
 
 Two phases. First, collect `Vec<PendingHop>` from the state at the start of the check. The only write is each teller's own `times_told`, made after their pick, so it can't change anyone else's hop. Then apply them all in order. A claim moves at most one hop per check.
 
@@ -151,7 +151,7 @@ A draft for the user to edit. `Proposition::bark` returns one of these. Phase 4 
 
 ## Tuning (after stations)
 
-Tune `CHECKS_PER_DAY`, the base of `p_speak`, `BROADCAST_INFLUENCE`, the hoard gate, the station bonus and the drift rate together.
+Tune `CHECKS_PER_DAY`, the base of `p_speak`, `BROADCAST_INFLUENCE`, the hoard gate, the station bonus and the drift rate together. The 2026-12-19 sweep picked 24 checks per day, which gives about 1.6–1.8 days to reach half the town, while below 24 some seeds stall before the rumor reaches 10 agents.
 
 - **Target:** on a Quick run, a planted rumor reaches about half the town by the end of day 2 of 3.
 - **Hoard gate:** no target yet. Re-measure after stations, then decide. After the sleeper change (PR #9), hoards per Quick run on seeds 42/1/2/3/4 went 2/2/4/0/1 → 2/2/4/3/2, sightings 29/27/38/0/23 → 26/22/40/37/22.
