@@ -570,9 +570,9 @@ mod tests {
         for preset in [Preset::Quick, Preset::Standard, Preset::Long] {
             assert_eq!(preset.check_every() * CHECKS_PER_DAY, preset.ticks_per_day());
         }
-        assert_eq!(Preset::Quick.check_every(), 10);
-        assert_eq!(Preset::Standard.check_every(), 20);
-        assert_eq!(Preset::Long.check_every(), 50);
+        assert_eq!(Preset::Quick.check_every(), 100);
+        assert_eq!(Preset::Standard.check_every(), 200);
+        assert_eq!(Preset::Long.check_every(), 500);
     }
 
     #[test]
