@@ -156,14 +156,17 @@ impl Sim {
         id
     }
 
-    /// Belief feedback for every claim pushed since `from`. Every new claim is an accepted one
+    /// Belief feedback for new claims since `from`, then qualifying repeats. Every new claim is an accepted one
     /// (hop, sighting or plant), so this covers all of them in one place. Run after each rumor
     /// phase rather than inside the engine: the engine only borrows `agents` immutably, and
     /// nothing in a phase reads beliefs after its collect step, so applying afterwards matches.
-    fn feed_back(&mut self, from: ClaimId) {
+    pub(crate) fn feed_back(&mut self, from: ClaimId) {
         // `rumors` and `agents` are separate fields, so one can be read while the other is mutated.
         for c in &self.rumors.claims[from..] {
             belief_feedback(&mut self.agents[c.hearer], c.proposition, c.confidence);
+        }
+        for (hearer, proposition, confidence) in self.rumors.repeats.drain(..) {
+            belief_feedback(&mut self.agents[hearer], proposition, confidence);
         }
     }
 
@@ -453,7 +456,7 @@ mod tests {
         sim.agents[0].beliefs.loyalty = 0.5;
         sim.plant(0, Proposition::ProphetIsFraud(true), 1.0);
         let loyalty = sim.agents[0].beliefs.loyalty;
-        assert!((loyalty - 0.45).abs() < 1e-6, "{loyalty} != 0.45");
+        assert!((loyalty - 0.25).abs() < 1e-6, "{loyalty} != 0.25");
     }
 
     #[test]

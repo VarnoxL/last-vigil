@@ -17,6 +17,7 @@ pub const SIGHT_RANGE: u16 = 6;
 pub const HOP_DECAY: f32 = 0.85;
 /// A hop that lands below this is dropped.
 pub const MIN_CONFIDENCE: f32 = 0.1;
+pub const REPEAT_FEEDBACK: f32 = 0.25;
 /// Influence at or above this tells everyone in range instead of one agent.
 pub const BROADCAST_INFLUENCE: f32 = 0.7;
 pub const SIGHTING_CONFIDENCE: f32 = 0.95;
@@ -112,6 +113,8 @@ pub struct PendingHop {
 pub struct RumorEngine {
     /// Arena; never shrinks.
     pub claims: Vec<Claim>,
+    /// Pending repeat feedback in hop order, with confidence already scaled.
+    pub repeats: Vec<(usize, Proposition, f32)>,
     /// `known[agent_id]`.
     pub known: Vec<Vec<Known>>,
     /// Earned influence per agent, in `EARNED_MIN..=EARNED_MAX`.
@@ -126,6 +129,7 @@ impl RumorEngine {
     pub fn new(seed: u64, agent_count: usize) -> Self {
         Self {
             claims: Vec::new(),
+            repeats: Vec::new(),
             known: vec![Vec::new(); agent_count],
             earned: vec![0.0; agent_count],
             contradicted: BTreeSet::new(),
@@ -235,8 +239,8 @@ impl RumorEngine {
 
     /// Phase 2: apply each hearer's hop. Charge the sighting
     /// penalty once per (teller, hearer, root), accepted or not. Then drop the hop
-    /// below `MIN_CONFIDENCE` or on a same-root repeat;
-    /// otherwise credit corroboration, push the node and add it to the hearer's `known`.
+    /// below `MIN_CONFIDENCE` or when it accuses the hearer. A same-root repeat adds no claim,
+    /// but a non-`Hoarder` one queues reduced feedback in `repeats`; otherwise credit corroboration, push the node and add it to the hearer's `known`.
     fn apply_hop(&mut self, tick: u64, hop: PendingHop) {
         let root = self.claims[hop.parent].root;
         // The claim reached a hearer whose sighting says otherwise. Charged here, before the
@@ -250,7 +254,13 @@ impl RumorEngine {
         // The accused rejects the accusation even if a mutation has shifted the blame.
         let accuses_hearer = hop.proposition == Proposition::Hoarder(hop.hearer)
             || self.claims[root].proposition == Proposition::Hoarder(hop.hearer);
-        if hop.confidence < MIN_CONFIDENCE || accuses_hearer || self.holds(hop.hearer, hop.proposition, root) {
+        if hop.confidence < MIN_CONFIDENCE || accuses_hearer {
+            return;
+        }
+        if self.holds(hop.hearer, hop.proposition, root) {
+            if !matches!(hop.proposition, Proposition::Hoarder(_)) {
+                self.repeats.push((hop.hearer, hop.proposition, hop.confidence * REPEAT_FEEDBACK));
+            }
             return;
         }
         // Corroboration: the hearer already holds this proposition, necessarily from another root
@@ -483,25 +493,25 @@ pub fn in_range(world: &World, a: Pos, b: Pos, range: u16) -> bool {
     }
 }
 
-/// Apply an accepted claim to the hearer's beliefs. Raising scales by the room left (`1 − x`)
+/// Apply an accepted claim or qualifying repeat to the hearer's beliefs. Raising scales by the room left (`1 − x`)
 /// and lowering by what's there (`x`), so beliefs stay in 0..1 with no clamp.
 /// `false` mirrors `true` at half strength: fear spreads faster than calm.
 pub fn belief_feedback(agent: &mut Agent, proposition: Proposition, confidence: f32) {
     let c = confidence;
     let b = &mut agent.beliefs;
     match proposition {
-        Proposition::DoomIsReal(true) => b.faith += 0.1 * c * (1.0 - b.faith),
-        Proposition::DoomIsReal(false) => b.faith -= 0.05 * c * b.faith,
+        Proposition::DoomIsReal(true) => b.faith += 0.5 * c * (1.0 - b.faith),
+        Proposition::DoomIsReal(false) => b.faith -= 0.25 * c * b.faith,
         Proposition::ProphetIsFraud(true) => {
-            b.loyalty -= 0.1 * c * b.loyalty;
-            b.faith -= 0.05 * c * b.faith;
+            b.loyalty -= 0.5 * c * b.loyalty;
+            b.faith -= 0.25 * c * b.faith;
         }
         Proposition::ProphetIsFraud(false) => {
-            b.loyalty += 0.05 * c * (1.0 - b.loyalty);
-            b.faith += 0.025 * c * (1.0 - b.faith);
+            b.loyalty += 0.25 * c * (1.0 - b.loyalty);
+            b.faith += 0.125 * c * (1.0 - b.faith);
         }
-        Proposition::DateMiscalculated(true) => b.faith -= 0.05 * c * b.faith,
-        Proposition::DateMiscalculated(false) => b.faith += 0.025 * c * (1.0 - b.faith),
+        Proposition::DateMiscalculated(true) => b.faith -= 0.25 * c * b.faith,
+        Proposition::DateMiscalculated(false) => b.faith += 0.125 * c * (1.0 - b.faith),
         Proposition::Hoarder(_) => b.fear += 0.05 * c * (1.0 - b.fear),
     }
 }
@@ -524,6 +534,31 @@ mod tests {
     }
 
     #[test]
+    fn same_root_repeats_reinforce_only_non_hoarder_beliefs() {
+        use crate::sim::{Preset, Sim};
+
+        let mut sim = Sim::new(42, Preset::Quick, 50);
+        for proposition in [Proposition::DoomIsReal(true), Proposition::Hoarder(2)] {
+            let parent = sim.rumors.plant(0, 0, proposition, 1.0);
+            let hop = |confidence| PendingHop { parent, teller: 0, hearer: 1, confidence, proposition };
+            sim.rumors.apply_hop(0, hop(1.0));
+            let before = sim.rumors.claims.len();
+            sim.agents[1].beliefs.faith = 0.5;
+            sim.agents[1].beliefs.fear = 0.5;
+
+            sim.rumors.apply_hop(1, hop(0.05));
+            sim.rumors.apply_hop(2, hop(0.5));
+            sim.feed_back(before);
+            sim.feed_back(before); // A second drain must have no effect.
+
+            assert_eq!(sim.rumors.claims.len(), before);
+            let expected = if proposition == Proposition::DoomIsReal(true) { 0.53125 } else { 0.5 };
+            assert_eq!(sim.agents[1].beliefs.faith, expected);
+            assert_eq!(sim.agents[1].beliefs.fear, 0.5);
+        }
+    }
+
+    #[test]
     fn belief_feedback_follows_the_formulas() {
         let fresh = || {
             let mut a = Agent::new(0, Pos { x: 0, y: 0 }, &mut Rng::new(1));
@@ -536,16 +571,16 @@ mod tests {
 
         let mut a = fresh();
         belief_feedback(&mut a, Proposition::DoomIsReal(true), 1.0);
-        close(a.beliefs.faith, 0.55);
+        close(a.beliefs.faith, 0.75);
 
         let mut a = fresh();
         belief_feedback(&mut a, Proposition::DoomIsReal(false), 1.0);
-        close(a.beliefs.faith, 0.475);
+        close(a.beliefs.faith, 0.375);
 
         let mut a = fresh();
         belief_feedback(&mut a, Proposition::ProphetIsFraud(true), 0.5);
-        close(a.beliefs.loyalty, 0.475);
-        close(a.beliefs.faith, 0.4875);
+        close(a.beliefs.loyalty, 0.375);
+        close(a.beliefs.faith, 0.4375);
 
         let mut a = fresh();
         belief_feedback(&mut a, Proposition::Hoarder(3), 1.0);
