@@ -77,21 +77,21 @@ earned    ∈ [−0.2, +0.3], drifts toward 0 at 10% per in-game day
 
 The interval is `ticks_per_day / CHECKS_PER_DAY`, or 10 ticks on Quick, 20 on Standard and 50 on Long, so hearing checks run at the same rate per day on every preset.
 
-Two phases. First, collect `Vec<PendingHop>` reading only the state at the start of the check. Then apply them all in order. A claim moves at most one hop per check.
+Two phases. First, collect `Vec<PendingHop>` from the state at the start of the check. The only write is each teller's own `times_told`, made after their pick, so it can't change anyone else's hop. Then apply them all in order. A claim moves at most one hop per check.
 
 - **Range:** hearing is ≤ 3 tiles and sight is ≤ 6 tiles. Both require the same room (same building, or both outdoors), and walls block them.
 - **Sleepers** (`Busy(Sleep)`, not the walk home) don't hear, see or speak. They're left out of every audience, they don't count as watchers for `record_sightings` or the hoard gate, and they're skipped before the speak roll, so they draw nothing. Built in PR #9; seeded runs changed.
 - **Speak:** `p_speak = (0.1 + 0.3·fear + 0.2·loneliness) × (2 if Socializing else 1) × (0.5 + influence)`, capped at 1. The ×2 needs `Busy(Socialize)`, at the tavern; walking there doesn't count.
-- **Pick a claim:** weighted random by `confidence / (1 + times_told × (1 − influence))`. Every hop that was spoken counts as told, even if the hearer rejects it, so a teller whose neighbours already hold a claim moves on to others.
+- **Pick a claim:** weighted random by `confidence / (1 + times_told × (1 − influence))`. Each utterance counts once, even if every hearer rejects it, so a teller whose neighbours already hold a claim moves on to others.
 - **Audience:** influence ≥ 0.7 broadcasts to everyone in hearing range. Otherwise the teller picks one random agent in range.
 - **Hearer confidence:** `teller_conf × 0.85 × trust × lean`, capped at 1.
   - `trust = 0.5 + teller influence`
   - `lean`: `DoomIsReal(true)` → `0.5 + faith`; `ProphetIsFraud(true)` → `1.5 − faith`; otherwise `1.0`
   - Multiply `lean` by 0.3 if the hearer holds a sighting of the same kind with a different detail and none matching it.
-- **Reject the hop** if the result is below 0.1, if either the hop or its root claim is `Hoarder(hearer)`, or if the hearer already holds a claim of the same kind with the same root. The accused never accepts a mutation that shifts the blame to someone else. For `Hoarder` "same kind" ignores who is named, so a hearer keeps only the first version of a mutated rumor. A rejected hop still counts as told.
+- **Reject the hop** if the result is below 0.1, if either the hop or its root claim is `Hoarder(hearer)`, or if the hearer already holds a claim of the same kind with the same root. The accused never accepts a mutation that shifts the blame to someone else. For `Hoarder` "same kind" ignores who is named, so a hearer keeps only the first version of a mutated rumor. A rejected or dropped hop still counts as told: the telling was counted when it was spoken.
 - **Keep duplicates** that come from a different root; corroboration fires on them.
 - **Mutation:** `p = 0.05 + 0.15 × teller fear`. It swaps only `Hoarder(id)`: to a random agent in the teller's sight range, otherwise any agent. Yes/no claims never flip. The mutated node keeps `parent` and `root`.
-- **Draw order** (rumor rng, tellers in id order): an empty `known` draws nothing; then the speak roll; then the listener pick when not broadcasting; then `pick_claim`; then `mutate` (only `Hoarder` draws). A teller with nobody in range stops after the speak roll, and nothing counts as told. One mutation roll per telling, so a broadcast's hearers all get the same version. Changing this order changes every seeded run.
+- **Draw order** (rumor rng, tellers in id order): an empty `known` draws nothing; then the speak roll; then the listener pick when not broadcasting; then `pick_claim`; then `mutate` (only `Hoarder` draws). A teller with nobody in range stops after the speak roll, and nothing counts as told. Right after `pick_claim`, `collect_hops` bumps the teller's `times_told` once per utterance, however many hear it. One mutation roll per telling, so a broadcast's hearers all get the same version. Changing this order changes every seeded run.
 - **Chain length:** the 0.1 cutoff implies about 5 hops at trust 0.8, but tellers with influence ≥ 0.676 have `0.85 × trust ≥ 1`, so they don't decay a claim. Through them, chains run 9–11 hops in smoke runs. This is intended (kept in PR #5).
 
 ## Hoarding and sightings

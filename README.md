@@ -561,7 +561,7 @@ flowchart TD
         RANGE --> AUD{"influence ≥ 0.7?"}:::built
         AUD -- "yes: broadcast" --> ALL["the whole audience"]:::built
         AUD -- "no" --> ONE["one random member"]:::built
-        ALL & ONE --> PC["pick_claim: weighted over known[teller] by<br/>confidence / (1 + times_told × (1 − influence))<br/>influential agents don't tire of repeating themselves"]:::built
+        ALL & ONE --> PC["pick_claim: weighted over known[teller] by<br/>confidence / (1 + times_told × (1 − influence))<br/>influential agents don't tire of repeating themselves<br/>then teller times_told += 1, once per utterance"]:::built
         PC --> MUT{"mutate once per telling<br/>p = 0.05 + 0.15 × teller fear"}:::built
         MUT -- "Hoarder(id)" --> SW["swap id to an agent in the teller's sight,<br/>within SIGHT_RANGE 6, else anyone<br/>never the teller or the one accused"]:::built
         MUT -- "yes/no proposition" --> KEEP["never flips, no rng draw"]:::built
@@ -572,10 +572,10 @@ flowchart TD
     PH --> AP0
 
     subgraph APPLY["Phase 2 · apply_hop · in collect order"]
-        AP0["teller times_told += 1 · −0.10 earned to teller<br/>if the hearer's sighting contradicts it<br/>(every spoken hop, accepted or not)"]:::built
+        AP0["−0.10 earned to teller if the hearer's sighting contradicts it<br/>once per (teller, hearer, root), accepted or not"]:::built
         AP0 --> AP{"confidence below MIN_CONFIDENCE 0.1?"}:::built
         AP -- "yes" --> DROP1["drop"]:::rej
-        AP -- "no" --> SR{"Hoarder(hearer), or hearer already holds<br/>the same kind from the same root?<br/>(Hoarder ignores who is named)"}:::built
+        AP -- "no" --> SR{"hop or its root is Hoarder(hearer), or hearer already holds<br/>the same kind from the same root?<br/>(Hoarder ignores who is named)"}:::built
         SR -- "yes" --> DROP2["drop: A→B→A adds nothing"]:::rej
         SR -- "no" --> PUSH["claims.push(Claim origin Hop, parent, root kept)<br/>known[hearer].push"]:::built
         PUSH --> COR{"same proposition already held<br/>from a different root?"}:::built
