@@ -16,7 +16,7 @@ const AGENT_COUNT: usize = 50;
 
 fn usage(msg: &str) -> ! {
     eprintln!(
-        "{msg}\nusage: sim [ticks] [seed] [quick|standard|long] [--plant doom|fraud|date:true|false|hoarder:<id>] [--dump <file>]\n(a second --plant replaces the first)"
+        "{msg}\nusage: sim [ticks] [seed] [quick|standard|long] [--plant <doom|fraud|date>:<true|false>|hoarder:<id>] [--dump <file>]\n(a second --plant replaces the first)"
     );
     std::process::exit(2);
 }
@@ -99,9 +99,9 @@ fn main() {
             let mut next = Instant::now();
             loop {
                 sim.tick();
-                if sim.tick % TICKS_PER_SEC == 0 {
+                if sim.tick.is_multiple_of(TICKS_PER_SEC) {
                     // ANSI: cursor home + clear, so the frame redraws in place.
-                    print!("\x1b[H\x1b[2J{}{}\n", sim.render(), sim.summary());
+                    println!("\x1b[H\x1b[2J{}{}", sim.render(), sim.summary());
                 }
                 next += tick_len;
                 if let Some(wait) = next.checked_duration_since(Instant::now()) {
