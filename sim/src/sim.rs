@@ -194,6 +194,10 @@ impl Sim {
     pub fn tick(&mut self) {
         self.tick += 1;
         let tick = self.tick;
+        let before = self.rumors.claims.len();
+        self.rumors.resolve_hearings(tick);
+        self.feed_back(before);
+
         let day = self.preset.ticks_per_day() as f32;
         let urgency = self.urgency();
         // Counted before the loop, from start-of-tick positions: the loop holds `agents` mutably.

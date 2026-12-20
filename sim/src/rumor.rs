@@ -1,4 +1,4 @@
-//! Rumor engine (Phase 3). Design: docs/rumor-engine.md; why claims are arena nodes: ADR 0004.
+//! Rumor engine. Design: docs/rumor-engine.md; why claims are arena nodes: ADR 0004.
 //!
 //! The hearing check and sightings run from `Sim::tick`.
 
@@ -55,7 +55,7 @@ impl Proposition {
         }
     }
 
-    /// A canned line for printing and the dump. Claims carry no text until Phase 4.
+    /// A canned line for printing and the dump.
     pub fn bark(&self) -> String {
         match *self {
             Proposition::DoomIsReal(true) => "The end is coming. The Prophet has seen it.".into(),
@@ -88,6 +88,7 @@ pub struct Claim {
     pub tick: u64,
     pub confidence: f32,
     pub proposition: Proposition,
+    pub text: Option<String>,
 }
 
 /// A claim an agent holds, and how often they have passed it on.
@@ -95,6 +96,7 @@ pub struct Claim {
 pub struct Known {
     pub claim: ClaimId,
     pub times_told: u32,
+    pub will_repeat: bool,
 }
 
 /// A hop decided in the collect phase of a hearing check, applied in the second phase.
@@ -108,7 +110,56 @@ pub struct PendingHop {
     pub proposition: Proposition,
 }
 
-/// All `Vec` indexed by id, plus one `BTreeSet`; never `HashMap` or `HashSet` (ADR 0003): `Debug` is the determinism fingerprint.
+pub const BRAIN_TIMEOUT_TICKS: u64 = 100;
+
+#[derive(Debug, Serialize)]
+pub struct HearRequest {
+    pub id: u64,
+    pub tick: u64,
+    pub hearer: Hearer,
+    pub teller: Teller,
+    pub claim: HeardClaim,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Hearer {
+    pub id: usize,
+    pub station: Station,
+    pub faith: f32,
+    pub fear: f32,
+    pub loyalty: f32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Teller {
+    pub id: usize,
+    pub station: Station,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HeardClaim {
+    pub proposition: String,
+    pub confidence: f32,
+    pub wording: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct HearReply {
+    pub id: u64,
+    pub believes: bool,
+    pub will_repeat: bool,
+    pub rewritten: String,
+}
+
+#[derive(Debug)]
+struct ParkedHop {
+    id: u64,
+    deadline: u64,
+    hop: PendingHop,
+    reply: Option<HearReply>,
+}
+
+/// Keep iteration order deterministic for replay (ADR 0003).
 #[derive(Debug)]
 pub struct RumorEngine {
     /// Arena; never shrinks.
@@ -122,6 +173,10 @@ pub struct RumorEngine {
     /// (teller, hearer, root) already charged the contradict penalty. Sorted for deterministic debug output.
     /// At most teller × hearer × root entries and never pruned; fine at 50 agents.
     contradicted: BTreeSet<(usize, usize, ClaimId)>,
+    pub brain_enabled: bool,
+    pub outbox: Vec<HearRequest>,
+    next_request_id: u64,
+    parked: Vec<ParkedHop>,
     rng: Rng,
 }
 
@@ -133,6 +188,10 @@ impl RumorEngine {
             known: vec![Vec::new(); agent_count],
             earned: vec![0.0; agent_count],
             contradicted: BTreeSet::new(),
+            brain_enabled: false,
+            outbox: Vec::new(),
+            next_request_id: 0,
+            parked: Vec::new(),
             // Own stream, so rumor draws don't shift the sim's movement draws.
             rng: Rng::new(seed ^ 0x52_554D_4F52), // "RUMOR"
         }
@@ -168,8 +227,9 @@ impl RumorEngine {
             tick,
             confidence,
             proposition,
+            text: None,
         });
-        self.known[agent].push(Known { claim: claim_id, times_told: 0 });
+        self.known[agent].push(Known { claim: claim_id, times_told: 0, will_repeat: true });
         claim_id
     }
 
@@ -191,7 +251,59 @@ impl RumorEngine {
     pub fn hearing_check(&mut self, tick: u64, world: &World, agents: &[Agent]) {
         let hops = self.collect_hops(world, agents);
         for hop in hops {
-            self.apply_hop(tick, hop);
+            let hearer = &agents[hop.hearer];
+            let t1 = matches!(hearer.station, Station::TavernKeeper | Station::Elder);
+            // Hops the rules drop whatever the model says skip the brain. `known` never shrinks,
+            // so a same-root hop held now is still held when a reply would land.
+            let root = self.claims[hop.parent].root;
+            let doomed = hop.confidence < MIN_CONFIDENCE
+                || self.accuses_hearer(&hop)
+                || self.holds(hop.hearer, hop.proposition, root);
+            if !self.brain_enabled || !t1 || doomed {
+                self.apply_hop(tick, hop);
+                continue;
+            }
+
+            let id = self.next_request_id;
+            self.next_request_id += 1;
+            let parent = &self.claims[hop.parent];
+            self.outbox.push(HearRequest {
+                id,
+                tick,
+                hearer: Hearer {
+                    id: hop.hearer,
+                    station: hearer.station,
+                    faith: hearer.beliefs.faith,
+                    fear: hearer.beliefs.fear,
+                    loyalty: hearer.beliefs.loyalty,
+                },
+                teller: Teller { id: hop.teller, station: agents[hop.teller].station },
+                claim: HeardClaim {
+                    proposition: format!("{:?}", hop.proposition),
+                    confidence: hop.confidence,
+                    // A mutation (shifted blame) makes the parent's wording name the wrong agent.
+                    wording: parent.text.clone().filter(|_| parent.proposition == hop.proposition).unwrap_or_else(|| hop.proposition.bark()),
+                },
+            });
+            self.parked.push(ParkedHop { id, deadline: tick + BRAIN_TIMEOUT_TICKS, hop, reply: None });
+        }
+    }
+
+    /// Queue the first reply for a still-pending request. Only tick boundaries change claims.
+    #[cfg_attr(not(test), allow(dead_code))] // Called by the live worker integration in ticket 03.
+    pub fn ingest_reply(&mut self, reply: HearReply) {
+        if let Ok(i) = self.parked.binary_search_by_key(&reply.id, |p| p.id) {
+            self.parked[i].reply.get_or_insert(reply);
+        }
+    }
+
+    pub(crate) fn resolve_hearings(&mut self, tick: u64) {
+        // Strict request order: stop at the first hop still waiting, so a fast reply never lands
+        // before an earlier slow one. Deadlines grow with id, so the wait is at most one timeout.
+        let n = self.parked.iter().take_while(|p| p.reply.is_some() || tick >= p.deadline).count();
+        let ready: Vec<_> = self.parked.drain(..n).collect();
+        for pending in ready {
+            self.apply_hearing(tick, pending.hop, pending.reply);
         }
     }
 
@@ -223,7 +335,7 @@ impl RumorEngine {
             if inf < BROADCAST_INFLUENCE {
                 audience = vec![audience[self.rng.below(audience.len())]];
             }
-            let parent = self.pick_claim(t, inf).expect("known is non-empty");
+            let Some(parent) = self.pick_claim(t, inf) else { continue };
             let told = self.known[t].iter_mut().find(|k| k.claim == parent);
             told.expect("teller holds the claim they told").times_told += 1;
             let heard = self.claims[parent].proposition;
@@ -242,6 +354,16 @@ impl RumorEngine {
     /// below `MIN_CONFIDENCE` or when it accuses the hearer. A same-root repeat adds no claim,
     /// but a non-`Hoarder` one queues reduced feedback in `repeats`; otherwise credit corroboration, push the node and add it to the hearer's `known`.
     fn apply_hop(&mut self, tick: u64, hop: PendingHop) {
+        self.apply_hearing(tick, hop, None);
+    }
+
+    /// The accused rejects the accusation even if a mutation has shifted the blame.
+    fn accuses_hearer(&self, hop: &PendingHop) -> bool {
+        let root = self.claims[hop.parent].root;
+        hop.proposition == Proposition::Hoarder(hop.hearer) || self.claims[root].proposition == Proposition::Hoarder(hop.hearer)
+    }
+
+    fn apply_hearing(&mut self, tick: u64, hop: PendingHop, reply: Option<HearReply>) {
         let root = self.claims[hop.parent].root;
         // The claim reached a hearer whose sighting says otherwise. Charged here, before the
         // drops, since the ×0.3 lean usually pushes these hops below MIN_CONFIDENCE.
@@ -251,10 +373,7 @@ impl RumorEngine {
             let t = hop.teller;
             self.earned[t] = (self.earned[t] + SIGHTING_CONTRADICT_PENALTY).max(EARNED_MIN);
         }
-        // The accused rejects the accusation even if a mutation has shifted the blame.
-        let accuses_hearer = hop.proposition == Proposition::Hoarder(hop.hearer)
-            || self.claims[root].proposition == Proposition::Hoarder(hop.hearer);
-        if hop.confidence < MIN_CONFIDENCE || accuses_hearer {
+        if hop.confidence < MIN_CONFIDENCE || self.accuses_hearer(&hop) || reply.as_ref().is_some_and(|r| !r.believes) {
             return;
         }
         if self.holds(hop.hearer, hop.proposition, root) {
@@ -271,6 +390,7 @@ impl RumorEngine {
             self.earned[t] = (self.earned[t] + CORROBORATION_BONUS).min(EARNED_MAX);
         }
 
+        let will_repeat = reply.as_ref().is_none_or(|r| r.will_repeat);
         let id = self.claims.len();
         self.claims.push(Claim {
             origin: Origin::Hop,
@@ -281,8 +401,9 @@ impl RumorEngine {
             tick,
             confidence: hop.confidence,
             proposition: hop.proposition,
+            text: reply.map(|r| r.rewritten),
         });
-        self.known[hop.hearer].push(Known { claim: id, times_told: 0 });
+        self.known[hop.hearer].push(Known { claim: id, times_told: 0, will_repeat });
     }
 
     /// `(0.1 + 0.3·fear + 0.2·loneliness) × (2 if at the tavern socializing) × (0.5 + influence)`,
@@ -296,22 +417,23 @@ impl RumorEngine {
     }
 
     /// Weighted random over `known[teller]` by `confidence / (1 + times_told × (1 − influence))`.
-    /// One `rng.unit()` draw, none if `known[teller]` is empty.
+    /// Claims flagged `will_repeat = false` are skipped. One `rng.unit()` draw, none if `known[teller]` is empty;
+    /// `None` (after the draw) if every claim is flagged.
     fn pick_claim(&mut self, teller: usize, influence: f32) -> Option<ClaimId> {
         if self.known[teller].is_empty() {
             return None;
         }
         let u = self.rng.unit();
-        let known = &self.known[teller];
+        let mut known = self.known[teller].iter().filter(|k| k.will_repeat);
         let weight = |k: &Known| self.claims[k.claim].confidence / (1.0 + k.times_told as f32 * (1.0 - influence));
-        let mut r = u * known.iter().map(weight).sum::<f32>();
-        for k in known {
+        let mut r = u * known.clone().map(weight).sum::<f32>();
+        for k in known.clone() {
             r -= weight(k);
             if r < 0.0 {
                 return Some(k.claim);
             }
         }
-        known.last().map(|k| k.claim) // float rounding left r at or just above 0
+        known.next_back().map(|k| k.claim) // float rounding left r at or just above 0
     }
 
     /// `teller_conf × HOP_DECAY × trust × lean`, capped at 1. Takes the proposition as heard,
@@ -709,9 +831,10 @@ mod tests {
             hearer: 1,
             tick: 0,
             confidence: SIGHTING_CONFIDENCE,
+            text: None,
             proposition: Proposition::Hoarder(5),
         });
-        r.known[1].push(Known { claim: 0, times_told: 0 });
+        r.known[1].push(Known { claim: 0, times_told: 0, will_repeat: true });
         r.plant(0, 0, Proposition::Hoarder(9), 1.0);
         tell(&mut r, &agents, 0, 1);
         assert!((r.claims[2].confidence - PER_HOP * 0.3).abs() < 1e-6);
@@ -737,9 +860,10 @@ mod tests {
                 hearer,
                 tick: 0,
                 confidence: SIGHTING_CONFIDENCE,
+                text: None,
                 proposition: Proposition::Hoarder(5),
             });
-            r.known[hearer].push(Known { claim, times_told: 0 });
+            r.known[hearer].push(Known { claim, times_told: 0, will_repeat: true });
         }
         // Even a hop dropped below MIN_CONFIDENCE costs once per hearer.
         r.plant(0, 0, Proposition::Hoarder(9), 0.3);
@@ -752,7 +876,7 @@ mod tests {
 
         // A different teller of the same root to the same hearer is charged too.
         let root = r.known[0][0].claim;
-        r.known[3].push(Known { claim: root, times_told: 0 });
+        r.known[3].push(Known { claim: root, times_told: 0, will_repeat: true });
         tell(&mut r, &agents, 3, 1);
         assert_eq!(r.earned[3], SIGHTING_CONTRADICT_PENALTY);
 
@@ -816,9 +940,10 @@ mod tests {
                 hearer: 1,
                 tick: 0,
                 confidence: SIGHTING_CONFIDENCE,
+                text: None,
                 proposition: Proposition::Hoarder(seen),
             });
-            r.known[1].push(Known { claim: id, times_told: 0 });
+            r.known[1].push(Known { claim: id, times_told: 0, will_repeat: true });
         }
         assert!(!r.contradicts_sighting(1, Proposition::Hoarder(9)), "saw 9 too");
         assert!(r.contradicts_sighting(1, Proposition::Hoarder(3)));
@@ -1036,6 +1161,133 @@ mod tests {
             assert!(!in_range(&world, d, t, SIGHT_RANGE), "{d:?} sees {t:?} through a wall");
             assert!(!in_range(&world, t, d, SIGHT_RANGE), "{t:?} sees {d:?} through a wall");
         }
+    }
+
+    fn broadcast_to_t1(proposition: Proposition) -> crate::sim::Sim {
+        use crate::sim::{Preset, Sim};
+
+        let mut sim = Sim::new(42, Preset::Quick, 4);
+        let stations = [Station::Prophet, Station::Elder, Station::TavernKeeper, Station::Priest];
+        for (agent, station) in sim.agents.iter_mut().zip(stations) {
+            agent.pos = row(6);
+            agent.station = station;
+            agent.beliefs.faith = 0.5;
+        }
+        force_speech(&mut sim.agents[0]);
+        sim.rumors.brain_enabled = true;
+        sim.plant(0, proposition, 1.0);
+        sim.rumors.hearing_check(0, &sim.world, &sim.agents);
+        sim
+    }
+
+    fn reply(id: u64) -> HearReply {
+        HearReply { id, believes: true, will_repeat: true, rewritten: format!("heard {id}") }
+    }
+
+    #[test]
+    fn only_t1_waits_for_a_reply_and_feedback() {
+        let p = Proposition::DoomIsReal(true);
+        let mut sim = broadcast_to_t1(p);
+        assert_eq!(sim.rumors.outbox.len(), 2);
+        assert_eq!(sim.rumors.claims.len(), 2);
+        assert_eq!(sim.rumors.claims[1].hearer, 3);
+        let request = sim.rumors.outbox.remove(0);
+        let wire = serde_json::to_value(&request).unwrap();
+        assert_eq!(wire["hearer"]["station"], "Elder");
+        assert_eq!(wire["teller"]["station"], "Prophet");
+        assert_eq!(wire["claim"]["proposition"], "DoomIsReal(true)");
+        assert_eq!(wire["claim"]["wording"], p.bark());
+        sim.rumors.ingest_reply(reply(request.id));
+        assert!(sim.rumors.known[1].is_empty());
+        assert_eq!(sim.agents[1].beliefs.faith, 0.5);
+        sim.tick();
+        let c = &sim.rumors.claims[2];
+        assert_eq!((c.tick, c.hearer, c.confidence), (1, 1, request.claim.confidence));
+        assert_eq!(c.text.as_deref(), Some("heard 0"));
+        assert!(sim.agents[1].beliefs.faith > 0.5);
+        assert!(sim.rumors.known[2].is_empty());
+    }
+
+    #[test]
+    fn disbelief_still_charges_a_contradiction() {
+        let mut sim = broadcast_to_t1(Proposition::Hoarder(3));
+        let r = &mut sim.rumors;
+        let seen = if r.parked[0].hop.proposition == Proposition::Hoarder(2) { 3 } else { 2 };
+        r.push_root(0, 1, Origin::Sighting, Proposition::Hoarder(seen), SIGHTING_CONFIDENCE);
+        let before = r.claims.len();
+        r.ingest_reply(HearReply { believes: false, ..reply(0) });
+        r.resolve_hearings(1);
+        assert_eq!(r.claims.len(), before);
+        assert_eq!(r.earned[0], SIGHTING_CONTRADICT_PENALTY);
+    }
+
+    #[test]
+    fn private_claim_is_never_picked() {
+        let mut sim = broadcast_to_t1(Proposition::DoomIsReal(true));
+        let r = &mut sim.rumors;
+        r.ingest_reply(HearReply { will_repeat: false, ..reply(0) });
+        r.resolve_hearings(1);
+        assert_eq!(r.known[1].len(), 1);
+        assert_eq!(r.pick_claim(1, 0.5), None);
+        let other = r.plant(1, 1, Proposition::DoomIsReal(false), 0.0);
+        assert_eq!(r.pick_claim(1, 0.5), Some(other));
+    }
+
+    #[test]
+    fn timeout_applies_plain_hop_at_deadline() {
+        let mut sim = broadcast_to_t1(Proposition::DoomIsReal(true));
+        let r = &mut sim.rumors;
+        let mut immediate = RumorEngine::new(42, 4);
+        immediate.plant(0, 0, Proposition::DoomIsReal(true), 1.0);
+        immediate.apply_hop(BRAIN_TIMEOUT_TICKS, r.parked[0].hop.clone());
+        r.resolve_hearings(BRAIN_TIMEOUT_TICKS - 1);
+        assert!(r.known[1].is_empty());
+        r.resolve_hearings(BRAIN_TIMEOUT_TICKS);
+        assert_eq!(serde_json::to_value(&r.claims[2]).unwrap(), serde_json::to_value(&immediate.claims[1]).unwrap());
+        assert!(r.known[1][0].will_repeat);
+    }
+
+    #[test]
+    fn late_reply_cannot_repeat_or_rewrite_a_timeout() {
+        let mut sim = broadcast_to_t1(Proposition::DoomIsReal(true));
+        let r = &mut sim.rumors;
+        r.resolve_hearings(BRAIN_TIMEOUT_TICKS);
+        r.ingest_reply(reply(0));
+        r.resolve_hearings(BRAIN_TIMEOUT_TICKS + 1);
+        assert_eq!(r.claims.len(), 4);
+        assert!(r.claims[2].text.is_none());
+        assert!(r.repeats.is_empty());
+    }
+
+    #[test]
+    fn a_fast_reply_waits_for_an_earlier_slow_one() {
+        let mut sim = broadcast_to_t1(Proposition::DoomIsReal(true));
+        let r = &mut sim.rumors;
+        r.ingest_reply(reply(1));
+        r.resolve_hearings(1);
+        assert_eq!(r.claims.len(), 2, "request 1 must not land before request 0");
+        r.ingest_reply(reply(0));
+        r.resolve_hearings(2);
+        assert_eq!(r.claims[2].text.as_deref(), Some("heard 0"));
+        assert_eq!(r.claims[3].text.as_deref(), Some("heard 1"));
+    }
+
+    #[test]
+    fn a_hop_the_rules_drop_skips_the_brain() {
+        // The root accuses the Elder (agent 1): their hop is dropped whatever the model says.
+        let sim = broadcast_to_t1(Proposition::Hoarder(1));
+        assert!(sim.rumors.outbox.iter().all(|q| q.hearer.id != 1));
+        assert!(sim.rumors.known[1].is_empty());
+    }
+
+    #[test]
+    fn replies_apply_in_request_order() {
+        let mut sim = broadcast_to_t1(Proposition::DoomIsReal(true));
+        sim.rumors.ingest_reply(reply(1));
+        sim.rumors.ingest_reply(reply(0));
+        sim.tick();
+        assert_eq!(sim.rumors.claims[2].text.as_deref(), Some("heard 0"));
+        assert_eq!(sim.rumors.claims[3].text.as_deref(), Some("heard 1"));
     }
 
     #[test]

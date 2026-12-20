@@ -102,6 +102,8 @@ fn invariants_hold_through_whole_quick_runs() {
             let mut sim = Sim::new(seed, Preset::Quick, N);
             // Always a hoarder, so sightings and their bonuses and penalties get exercised too.
             sim.truth.hoarder.get_or_insert(seed as usize * 7 % N);
+            // Seed 3 runs brain-on with no replies, so every T1 hearing resolves by timeout.
+            sim.rumors.brain_enabled = seed == 3;
             if let Some(p) = plant {
                 sim.plant(0, p, 1.0);
             }
@@ -133,7 +135,7 @@ fn checker_catches_a_corrupt_claim() {
     for _ in 0..2 {
         sim.rumors.claims.push(hop.clone());
         let claim = sim.rumors.claims.len() - 1;
-        sim.rumors.known[1].push(crate::rumor::Known { claim, times_told: 0 });
+        sim.rumors.known[1].push(crate::rumor::Known { claim, times_told: 0, will_repeat: true });
     }
     check(&sim);
 }
