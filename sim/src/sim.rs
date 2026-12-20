@@ -229,10 +229,8 @@ impl Sim {
                     }
                 }
                 Doing::Walking(action, mut path) => {
-                    if tick % STEP_TICKS == 0 {
-                        if let Some(p) = path.pop() {
-                            a.pos = p;
-                        }
+                    if tick.is_multiple_of(STEP_TICKS) && let Some(p) = path.pop() {
+                        a.pos = p;
                     }
                     if path.is_empty() { Doing::Busy(action, duration(action, day)) } else { Doing::Walking(action, path) }
                 }
@@ -313,13 +311,16 @@ impl Sim {
         }
         let fear = self.agents.iter().map(|a| a.beliefs.fear).sum::<f32>() / self.agents.len().max(1) as f32;
         let secs = self.countdown_left() / TICKS_PER_SEC;
+        let countdown = if secs >= 3600 {
+            format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
+        } else {
+            format!("{}:{:02}", secs / 60, secs % 60)
+        };
         format!(
-            "tick {} | day {}/{} | countdown {}:{:02} | eat {} sleep {} socialize {} pray {} wander {} hoard {} | fear {:.2}",
+            "tick {} | day {}/{} | countdown {countdown} | eat {} sleep {} socialize {} pray {} wander {} hoard {} | fear {:.2}",
             self.tick,
             (self.tick / self.preset.ticks_per_day() + 1).min(self.preset.shape().0),
             self.preset.shape().0,
-            secs / 60,
-            secs % 60,
             counts[0],
             counts[1],
             counts[2],
