@@ -252,7 +252,14 @@ impl RumorEngine {
         let hops = self.collect_hops(world, agents);
         for hop in hops {
             let hearer = &agents[hop.hearer];
-            if !self.brain_enabled || !matches!(hearer.station, Station::TavernKeeper | Station::Elder) {
+            let t1 = matches!(hearer.station, Station::TavernKeeper | Station::Elder);
+            // Hops the rules drop whatever the model says skip the brain. `known` never shrinks,
+            // so a same-root hop held now is still held when a reply would land.
+            let root = self.claims[hop.parent].root;
+            let doomed = hop.confidence < MIN_CONFIDENCE
+                || self.accuses_hearer(&hop)
+                || self.holds(hop.hearer, hop.proposition, root);
+            if !self.brain_enabled || !t1 || doomed {
                 self.apply_hop(tick, hop);
                 continue;
             }
@@ -274,7 +281,8 @@ impl RumorEngine {
                 claim: HeardClaim {
                     proposition: format!("{:?}", hop.proposition),
                     confidence: hop.confidence,
-                    wording: parent.text.clone().unwrap_or_else(|| hop.proposition.bark()),
+                    // A mutation (shifted blame) makes the parent's wording name the wrong agent.
+                    wording: parent.text.clone().filter(|_| parent.proposition == hop.proposition).unwrap_or_else(|| hop.proposition.bark()),
                 },
             });
             self.parked.push(ParkedHop { id, deadline: tick + BRAIN_TIMEOUT_TICKS, hop, reply: None });
@@ -290,8 +298,10 @@ impl RumorEngine {
     }
 
     pub(crate) fn resolve_hearings(&mut self, tick: u64) {
-        // Appended in id order. Extraction preserves that order for both replies and timeouts.
-        let ready: Vec<_> = self.parked.extract_if(.., |p| p.reply.is_some() || tick >= p.deadline).collect();
+        // Strict request order: stop at the first hop still waiting, so a fast reply never lands
+        // before an earlier slow one. Deadlines grow with id, so the wait is at most one timeout.
+        let n = self.parked.iter().take_while(|p| p.reply.is_some() || tick >= p.deadline).count();
+        let ready: Vec<_> = self.parked.drain(..n).collect();
         for pending in ready {
             self.apply_hearing(tick, pending.hop, pending.reply);
         }
@@ -347,6 +357,12 @@ impl RumorEngine {
         self.apply_hearing(tick, hop, None);
     }
 
+    /// The accused rejects the accusation even if a mutation has shifted the blame.
+    fn accuses_hearer(&self, hop: &PendingHop) -> bool {
+        let root = self.claims[hop.parent].root;
+        hop.proposition == Proposition::Hoarder(hop.hearer) || self.claims[root].proposition == Proposition::Hoarder(hop.hearer)
+    }
+
     fn apply_hearing(&mut self, tick: u64, hop: PendingHop, reply: Option<HearReply>) {
         let root = self.claims[hop.parent].root;
         // The claim reached a hearer whose sighting says otherwise. Charged here, before the
@@ -357,10 +373,7 @@ impl RumorEngine {
             let t = hop.teller;
             self.earned[t] = (self.earned[t] + SIGHTING_CONTRADICT_PENALTY).max(EARNED_MIN);
         }
-        // The accused rejects the accusation even if a mutation has shifted the blame.
-        let accuses_hearer = hop.proposition == Proposition::Hoarder(hop.hearer)
-            || self.claims[root].proposition == Proposition::Hoarder(hop.hearer);
-        if hop.confidence < MIN_CONFIDENCE || accuses_hearer || reply.as_ref().is_some_and(|r| !r.believes) {
+        if hop.confidence < MIN_CONFIDENCE || self.accuses_hearer(&hop) || reply.as_ref().is_some_and(|r| !r.believes) {
             return;
         }
         if self.holds(hop.hearer, hop.proposition, root) {
@@ -404,7 +417,8 @@ impl RumorEngine {
     }
 
     /// Weighted random over `known[teller]` by `confidence / (1 + times_told × (1 − influence))`.
-    /// One `rng.unit()` draw, none if `known[teller]` is empty.
+    /// Claims flagged `will_repeat = false` are skipped. One `rng.unit()` draw, none if `known[teller]` is empty;
+    /// `None` (after the draw) if every claim is flagged.
     fn pick_claim(&mut self, teller: usize, influence: f32) -> Option<ClaimId> {
         if self.known[teller].is_empty() {
             return None;
@@ -1243,6 +1257,27 @@ mod tests {
         assert_eq!(r.claims.len(), 4);
         assert!(r.claims[2].text.is_none());
         assert!(r.repeats.is_empty());
+    }
+
+    #[test]
+    fn a_fast_reply_waits_for_an_earlier_slow_one() {
+        let mut sim = broadcast_to_t1(Proposition::DoomIsReal(true));
+        let r = &mut sim.rumors;
+        r.ingest_reply(reply(1));
+        r.resolve_hearings(1);
+        assert_eq!(r.claims.len(), 2, "request 1 must not land before request 0");
+        r.ingest_reply(reply(0));
+        r.resolve_hearings(2);
+        assert_eq!(r.claims[2].text.as_deref(), Some("heard 0"));
+        assert_eq!(r.claims[3].text.as_deref(), Some("heard 1"));
+    }
+
+    #[test]
+    fn a_hop_the_rules_drop_skips_the_brain() {
+        // The root accuses the Elder (agent 1): their hop is dropped whatever the model says.
+        let sim = broadcast_to_t1(Proposition::Hoarder(1));
+        assert!(sim.rumors.outbox.iter().all(|q| q.hearer.id != 1));
+        assert!(sim.rumors.known[1].is_empty());
     }
 
     #[test]
