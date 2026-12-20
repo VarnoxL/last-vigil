@@ -46,7 +46,7 @@ pub struct Beliefs {
 }
 
 /// Social role; sets base influence in the rumor engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Station {
     Prophet,
     Priest,

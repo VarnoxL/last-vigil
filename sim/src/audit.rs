@@ -133,7 +133,7 @@ fn checker_catches_a_corrupt_claim() {
     for _ in 0..2 {
         sim.rumors.claims.push(hop.clone());
         let claim = sim.rumors.claims.len() - 1;
-        sim.rumors.known[1].push(crate::rumor::Known { claim, times_told: 0 });
+        sim.rumors.known[1].push(crate::rumor::Known { claim, times_told: 0, will_repeat: true });
     }
     check(&sim);
 }
