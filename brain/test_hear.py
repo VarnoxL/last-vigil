@@ -5,6 +5,8 @@ import unittest
 import urllib.error
 import urllib.request
 
+from brain.__main__ import trim
+
 REQUEST = {
     "id": 17, "tick": 1000,
     "hearer": {"id": 7, "station": "Elder", "faith": 0.8, "fear": 0.3, "loyalty": 0.6},
@@ -50,3 +52,11 @@ class HearingTests(unittest.TestCase):
             error.exception.close()
         with urllib.request.urlopen(self.url + "/health", timeout=5) as response:
             self.assertEqual(response.status, 200)
+
+
+class TrimTests(unittest.TestCase):
+    def test_trim(self):
+        self.assertEqual(trim("  St. Agnes saw it. We should pray.\nextra"), "St. Agnes saw it. We should pray.")
+        long = trim("word " * 100)
+        self.assertLessEqual(len(long), 240)
+        self.assertTrue(long.endswith("..."))

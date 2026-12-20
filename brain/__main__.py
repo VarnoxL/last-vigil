@@ -1,7 +1,6 @@
 """Local hearing service. Run python -m brain [port] [--stub]."""
 import argparse
 import json
-import re
 import urllib.request
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -70,13 +69,19 @@ def hear(data):
         raise ValueError
     if not isinstance(line, str) or not line.strip():
         raise ValueError
-    line = re.split(r"(?<=[.!?])\s+|\n", line.strip(), maxsplit=1)[0]
-    if len(line) > 240:
-        line = line[:237].rsplit(" ", 1)[0] + "..."
-    return dict(believes=believes, will_repeat=repeat, rewritten=line)
+    return dict(believes=believes, will_repeat=repeat, rewritten=trim(line))
+
+
+def trim(line):
+    # ponytail: first line, capped at 240 chars. Splitting on "." would cut "St. Agnes" to "St.";
+    # the prompt asks for one sentence, so trust it and only guard length.
+    line = line.strip().splitlines()[0].strip()
+    return line if len(line) <= 240 else line[:237].rsplit(" ", 1)[0] + "..."
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 10  # a client that sends less than its Content-Length can't pin a thread
+
     def do_GET(self):
         if self.path != "/health":
             self.send_error(404)
@@ -117,9 +122,13 @@ if __name__ == "__main__":
     parser.add_argument("port", type=int, nargs="?", default=8765)
     parser.add_argument("--stub", action="store_true")
     args = parser.parse_args()
-    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        if not args.stub:
+    if not args.stub:
+        # Load before binding: until the model is warm, the port refuses instead of hanging.
+        try:
             chat(messages=[])
+        except OSError as e:
+            raise SystemExit(f"can't preload {MODEL} from Ollama: {e}")
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.decide = stub if args.stub else hear
         print(f"brain listening on http://127.0.0.1:{server.server_port}/health", flush=True)
         server.serve_forever()
